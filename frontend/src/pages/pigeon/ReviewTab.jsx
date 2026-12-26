@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
 import { usePigeon } from '../../context/PigeonContext'
 
 const RESULTS = ['1-0', '0-1', '1/2-1/2', '*']
@@ -181,7 +181,7 @@ export default function ReviewTab() {
               <div className="hd">White</div>
               <div className="hd">Black</div>
               {rows.map((r) => (
-                <div key={r.num} style={{ display: 'contents' }}>
+                <Fragment key={r.num}>
                   <div>{r.num}</div>
                   <MoveCell gameIdx={gi} move={r.w} plyIdx={r.wIdx} onApply={applySuggestion} />
                   {r.b ? (
@@ -189,7 +189,7 @@ export default function ReviewTab() {
                   ) : (
                     <div />
                   )}
-                </div>
+                </Fragment>
               ))}
             </div>
             <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
