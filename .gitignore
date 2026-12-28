@@ -24,6 +24,8 @@ env/
 .env
 .env.*
 !.env.example
+.dev.vars*
+.wrangler/
 .pigeon-user
 *.key
 *.pem
