@@ -381,7 +381,8 @@ export function PigeonProvider({ children }) {
   const turnPending = useCallback(
     (item) => {
       const turned = { ...item, turns: (item.turns + 1) % 4 }
-      patchPending(item.id, { turns: turned.turns, status: 'pending', errorMsg: null, scanId: undefined })
+      const lostScans = [...(item.lostScans ?? []), item.scanId].filter(Boolean) // nobody knows whether they worked
+      patchPending(item.id, { turns: turned.turns, status: 'pending', errorMsg: null, scanId: undefined, lostScans })
       inspect(turned)
     },
     [inspect, patchPending]
@@ -418,16 +419,31 @@ export function PigeonProvider({ children }) {
     [changeGames, showToast, updateReviewGame]
   )
 
+  /** Discards what the server has read from a photo, if it has: no answer came. */
+  const discardScan = useCallback(
+    async (scanId) => {
+      const id = await api.gameOfScan(scanId)
+      if (!id) return
+      if (gamesNow.current.some((g) => g.id === id)) discardGame(id)
+      else {
+        seenGames.current.add(id)
+        api.discardGame(id).catch(() => seenGames.current.delete(id)) // then it shows in Review
+      }
+    },
+    [discardGame]
+  )
+
+  const readsHere = ON_PAGES || provider === 'pigeon' // and not on the server
   /** Reads one photo and puts the game in the review queue. */
   const scan = useCallback(
     async (photo, { scanId, onProgress }) => {
-      if (provider !== 'pigeon' && !ON_PAGES) return openForReview(await api.readPhoto(photo, { scanId }))
+      if (!readsHere) return openForReview(await api.readPhoto(photo, { scanId }))
       // The server gets the photo and the game on saving. Until then, this browser keeps them.
       if (ON_PAGES || (await canStore())) return openNewGame(await browserApi.readPhoto(photo, { onProgress }))
       const moves = await reconstruct(await readHere(photo, { onProgress }))
       return addToReview({ ...BLANK_SHEET, id: newId(), moves, photo: URL.createObjectURL(photo), photoFile: photo })
     },
-    [addToReview, provider, openForReview, openNewGame]
+    [addToReview, readsHere, openForReview, openNewGame]
   )
 
   /** Goes to Review, unless somebody has left the screen where this began. They may be typing somewhere else. */
@@ -438,17 +454,18 @@ export function PigeonProvider({ children }) {
 
   const processPendingImages = useCallback(async () => {
     // If the answer of the server gets lost, the next try uses the same id, and finds the game that was read.
-    const read = async ({ id, file, turns, gameId, scanId = serverIdOf(newId()) }) => {
+    const read = async ({ id, file, turns, gameId, lostScans = [], scanId = serverIdOf(newId()) }) => {
       patchPending(id, { status: 'processing', errorMsg: null, errorCode: null, rows: 0, scanId })
       try {
         const { game, turns: upright } = await readAnyWayUp(turns, async (tried) => {
           const { photo } = await prepareImage(file, tried)
           return scan(photo, { scanId, onProgress: (rows) => patchPending(id, { rows }) })
         })
-        // Read before, and then turned: this result takes the place of the earlier one.
+        // Read before, and then turned: this result takes the place of the earlier ones.
         if (gameId && gameId !== game.id) discardGame(gameId)
+        if (!readsHere) lostScans.forEach(discardScan)
         const status = game.moves.some(isOpen) ? 'flagged' : 'ok'
-        patchPending(id, { status, turns: upright, gameId: game.id, scanId: undefined })
+        patchPending(id, { status, turns: upright, gameId: game.id, scanId: undefined, lostScans: undefined })
         return true
       } catch (err) {
         patchPending(id, { status: 'failed', errorMsg: err.message, errorCode: err.code })
@@ -458,7 +475,7 @@ export function PigeonProvider({ children }) {
     const ids = pendingImages.filter(isWaiting).map((p) => p.id)
     const count = await readInTurn(ids, (id) => photosNow.current.find((p) => p.id === id), read)
     if (count) showReview('scan', `${plural(count, 'photo')} read. You can check ${count === 1 ? 'the game' : 'the games'} in Review.`)
-  }, [pendingImages, patchPending, scan, discardGame, showReview])
+  }, [pendingImages, patchPending, readsHere, scan, discardGame, discardScan, showReview])
 
   /** Somebody corrects a game. That survives a reload, and shows in Pigeon's other tabs. */
   const correctGame = useCallback(

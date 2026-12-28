@@ -143,6 +143,8 @@ const serverApi = {
     form.append('photo', photo, 'scoresheet.jpg')
     return (await request(`/api/v1/scans/${scanId}`, { method: 'PUT', body: form, timeout: 5 * MINUTE })).game_id
   },
+  /** The id of the game that a photo was read into, although no answer came. Nothing if the server has not read it. */
+  gameOfScan: (scanId) => request(`/api/v1/uploads/${scanId}`).then((photo) => photo.game_id, () => null),
 }
 
 export const api = ON_PAGES ? browserApi : serverApi

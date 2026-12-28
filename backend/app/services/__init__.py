@@ -439,7 +439,7 @@ class ReviewService:
 
         A player with a federation ID stays. With `unsaved_only`, so does a verified game, and this returns False.
         """
-        game = await self._load_game(game_id, lock=True)
+        game = await self._load_game(game_id, lock=True) or await self._game_being_added(game_id)
         if game is None:
             raise ValueError(f"Game {game_id} not found")
         if unsaved_only and game.status == GameStatus.VERIFIED:
@@ -488,6 +488,17 @@ class ReviewService:
         if not game.pgn:
             raise ValueError("PGN not available — verify the game first")
         return game.pgn, f"pigeon-{game_id}.pgn"
+
+    async def _game_being_added(self, game_id: uuid.UUID) -> Game | None:
+        """A game that another request is just saving for the first time. Until that is done, nobody else can see it."""
+        self.db.add(Game(id=game_id))
+        try:
+            await self.db.flush()  # waits for the other request, and then fails because the game is there
+        except IntegrityError:
+            await self.db.rollback()
+            return await self._load_game(game_id, lock=True)
+        await self.db.rollback()
+        return None
 
     async def _load_game(self, game_id: uuid.UUID, *, lock: bool = False) -> Game | None:
         """With `lock`, nobody else can change or delete the game until this request is done."""
