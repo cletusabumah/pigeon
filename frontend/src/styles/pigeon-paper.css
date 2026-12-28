@@ -252,6 +252,15 @@
   color: var(--ink);
 }
 
+/* iPhones zoom in on the page when someone taps a field with smaller text. */
+@media (pointer: coarse) {
+  .pigeon-root input[type],
+  .pigeon-root textarea,
+  .pigeon-root select {
+    font-size: 16px;
+  }
+}
+
 .pigeon-root textarea {
   min-height: 90px;
   resize: vertical;
@@ -266,7 +275,8 @@
   margin-top: 10px;
 }
 
-.pigeon-movegrid > div {
+.pigeon-movegrid > div,
+.pigeon-movegrid > button {
   background: #fffdf8;
   padding: 6px 8px;
   font-family: 'IBM Plex Mono', monospace;
@@ -281,57 +291,189 @@
   letter-spacing: 1px;
 }
 
-.pigeon-movecell {
+.pigeon-movegrid > .pigeon-movecell {
+  border: none;
+  color: var(--ink);
   cursor: pointer;
-  position: relative;
+  min-height: 34px;
+  text-align: left;
 }
 
-.pigeon-movecell.bad {
-  color: var(--flag-red);
+.pigeon-movegrid > .pigeon-movecell:hover,
+.pigeon-movegrid > .pigeon-movecell[aria-expanded='true'] {
+  background: var(--paper-dim);
+}
+
+.pigeon-movegrid > .pigeon-movecell.problem {
+  background: #f7dcd6;
+  color: #8a2a20;
   font-weight: 600;
-  text-decoration: underline wavy var(--flag-red);
 }
 
-.pigeon-movecell.editing input {
-  width: 100%;
-  border: 1.5px solid var(--brass);
-  font-family: inherit;
-  font-size: inherit;
-  padding: 2px 4px;
+.pigeon-movegrid > .pigeon-movecell.fixed,
+.pigeon-movegrid > .pigeon-movecell.unsure {
+  background: #f8e9c4;
 }
 
-.pigeon-suggestions {
+.pigeon-movegrid > .pigeon-movecell.pending {
+  color: #857d70;
+}
+
+.pigeon-movegrid > .pigeon-move-editor {
+  grid-column: 1 / -1;
+  background: var(--paper);
+  padding: 12px;
+  scroll-margin: calc(38vh + 110px) 0 12px;
+}
+
+.pigeon-move-editor p {
+  font-family: 'Inter', sans-serif;
+  margin-bottom: 10px;
+}
+
+.pigeon-box-on-sheet {
+  position: relative;
+  overflow: hidden;
+  width: min(100%, 300px);
+  margin-bottom: 10px;
+  border: 1px solid rgba(58, 50, 41, 0.35);
+}
+
+.pigeon-box-on-sheet img {
   position: absolute;
-  top: 100%;
-  left: 0;
-  z-index: 10;
+  max-width: none;
+}
+
+.pigeon-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.pigeon-chips button {
+  font-family: 'IBM Plex Mono', monospace;
+  font-size: 14px;
+  min-width: 52px;
+  min-height: 40px;
+  padding: 0 12px;
+  border: 1.5px solid var(--ink);
+  background: #fffdf8;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.pigeon-chips button:hover {
   background: var(--ink);
   color: var(--paper);
-  font-size: 11px;
-  min-width: 140px;
-  box-shadow: 3px 3px 0 var(--brass);
 }
 
-.pigeon-suggestions button {
+.pigeon-move-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  margin-top: 10px;
+}
+
+.pigeon-move-tools button {
+  border: none;
+  background: none;
+  padding: 6px 0;
+  color: var(--ink);
+  font-size: 12px;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.pigeon-check-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  min-height: 34px;
+  font-size: 13px;
+}
+
+/* The photo and the next open move stay in view while scrolling through the moves. */
+.pigeon-review-head {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  align-self: start;
+  background: var(--paper);
+  padding: 4px 0 8px;
+}
+
+.pigeon-photo {
+  position: relative;
+  margin-bottom: 8px;
+}
+
+.pigeon-photo > div {
+  max-height: 38vh;
+  overflow: auto;
+  border: 1.5px solid var(--board-dark);
+}
+
+.pigeon-root .pigeon-photo > button {
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  background: var(--paper);
+}
+
+.pigeon-photo img {
   display: block;
   width: 100%;
-  text-align: left;
-  padding: 6px 10px;
-  cursor: pointer;
+}
+
+.pigeon-photo .zoomed img {
+  width: 240%;
+  max-width: none;
+}
+
+@media (min-width: 820px) {
+  .pigeon-review-body {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 18px;
+  }
+
+  .pigeon-photo > div {
+    max-height: calc(100vh - 80px);
+  }
+
+  .pigeon-movegrid > .pigeon-move-editor {
+    scroll-margin: 12px 0;
+  }
+}
+
+.pigeon-note {
+  font-size: 13px;
+  line-height: 1.5;
+  border-left: 3px solid var(--brass);
+  padding-left: 10px;
+  margin: 10px 0 18px;
+}
+
+.pigeon-note.bad {
+  border-color: var(--flag-red);
+  color: var(--flag-red);
+}
+
+.pigeon-thumb-actions {
+  display: flex;
+  width: 74px;
+}
+
+.pigeon-thumb-actions button {
+  flex: 1;
+  min-height: 34px;
   border: none;
-  border-bottom: 1px solid #444;
-  background: transparent;
-  color: inherit;
-  font-family: 'IBM Plex Mono', monospace;
-  font-size: 11px;
-}
-
-.pigeon-suggestions button:hover {
-  background: var(--brass);
-}
-
-.pigeon-suggestions button:last-child {
-  border-bottom: none;
+  background: none;
+  color: var(--ink);
+  font-size: 16px;
+  cursor: pointer;
 }
 
 .pigeon-tourn-list {
@@ -583,7 +725,7 @@
     grid-template-columns: repeat(2, 1fr);
   }
 
-  .pigeon-field-row {
+  .pigeon-field-row:not(.pair) {
     grid-template-columns: 1fr;
   }
 }

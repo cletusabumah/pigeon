@@ -58,6 +58,17 @@ def test_skip_non_move_line():
     assert parse_move_line("White: Smith, John") is None
     assert parse_move_line("") is None
 
+
+def test_skip_empty_row_read_as_dashes():
+    assert parse_move_line("3. ——_—————") is None
+    assert parse_move_line("4... |") is None
+
+
+def test_empty_box_keeps_the_other_move_in_its_column():
+    assert parse_move_line("3. —— e5") == OcrMoveCandidate(3, None, "e5", raw_text="3. —— e5")
+    assert parse_move_line("3. e4 ——") == OcrMoveCandidate(3, "e4", None, raw_text="3. e4 ——")
+    assert parse_move_line("3. | e4 - e5 |") == OcrMoveCandidate(3, "e4", "e5", raw_text="3. | e4 - e5 |")
+
 # Step 3: full mock Sicilian (same text as MockOcrProvider)
 
 MOCK_LINES = [

@@ -20,7 +20,7 @@ class TesseractOcrProvider(OcrProvider):
     def _extract_sync(self, image_bytes: bytes) -> OcrResult:
         image = Image.open(BytesIO(image_bytes))
         processed = self._preprocess(image)
-        raw_text = pytesseract.image_to_string(processed)
+        raw_text = pytesseract.image_to_string(processed, config="--psm 6")  # keeps the rows of a table together
         lines = [line.strip() for line in raw_text.splitlines() if line.strip()]
 
         return OcrResult(

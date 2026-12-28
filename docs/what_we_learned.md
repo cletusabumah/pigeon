@@ -155,7 +155,7 @@ Upload a scoresheet from the browser and get raw OCR text back from the API.
 ### What we did (Cletus — backend)
 
 - Added `game_status` filter on `GET /games` for organizer review queues.
-- Extended OCR and review schemas with board/section fields (Claude vision prompt + review response).
+- Extended OCR and review schemas with board/section fields.
 - PGN export, move parser, chess validation, and synthetic fixtures shipped (see week-03 todos).
 
 ### What we accomplished
@@ -171,7 +171,7 @@ Upload a scoresheet from the browser and get raw OCR text back from the API.
 
 ### Blockers
 
-- Claude vision OCR requires `ANTHROPIC_API_KEY` locally; mock provider still used in CI.
+- Mock OCR provider still used in CI.
 
 ---
 
@@ -208,5 +208,52 @@ Upload a scoresheet from the browser and get raw OCR text back from the API.
 1. Cletus: search API + event CRUD tests.
 2. Alex: polish replay UX, mobile layout pass on archive.
 3. Both: save 2+ games under one event for Phase 2 exit demo.
+
+---
+
+## December 2026 — Our own scoresheet reader
+
+### Goal
+
+Photograph a scoresheet and get the game back, on GitHub Pages, without a server and without paying for every scan.
+
+### What we learned
+
+> The trick is to stop asking "what does this say?" and ask "which legal move does this ink look most like?" for the whole game at once.
+
+- **Our reader never says "Nf3".** For every thin slice of a box it gives the odds of each letter and digit, and from those we work out how well each legal move fits the ink. There are about 30 legal moves in a position, and most of them look nothing like what is in the box.
+- **The rest of the game settles the doubts.** A box may look like `Bg5` or `Bg6`, but often only one of them is legal, or only one still makes sense ten moves later. So we follow hundreds of possible games at once and keep the one that fits all the boxes best.
+- **That check does most of the work.** Our first version read only 67% of the moves letter for letter and still got 97.5% of them right.
+- **Tesseract is made for print.** On a neat handwritten sheet of 106 moves it got 2.
+- **Real photos taught the reader more than drawings did.** With them, 67% letter for letter became 86%.
+- **They also found a bug that had nothing to do with handwriting.** On 15 of 206 sheets the app missed the first row or two, because a dark heading hid the line above them, and every later move landed in the wrong place. The nine sheets we had tested with never showed it. Now the app goes by the printed numbers: if the first row it sees says 2, there must be one above it.
+- **Players write more than moves.** After the last one there may be "resigns", the time or a signature, and our reader only knows moves. The app leaves out what can't be one and marks what is left. On about one sheet in ten there is still something to remove.
+- **A good score can come from a bad test.** Many games are in the collection two or three times under different numbers, and one player wrote more than a third of the tournament sheets. We kept every copy of a test game out of the training, and trained once without that player to see how the reader copes with a stranger's handwriting.
+- **Labels have mistakes too.** That player's `c` looks like an `a`, so some moves had been typed as `a3` where only `c3` fits the game. The reader pointed us to most of these. We corrected about 450 of 13,700 labels.
+- **Players write down impossible moves themselves.** No reader can fix that, so the correction screen stays.
+
+### How we trained the reader
+
+1. **Started from a ready-made model.** PaddleOCR's smallest text reader is free to use and knows about 6,900 characters. We cut it down to the 26 signs in chess notation, which leaves a file of 2 MB. Before any training it read 22% of the boxes on real sheets.
+2. **Drew practice boxes.** We made 125,000 of them out of handwritten letters from the EMNIST collection and 74 handwriting fonts, with printed lines, ink from the rows above and below, blur and shadows. The squares are random, so that it learns letters and not openings.
+3. **Added 454 photos of handwritten sheets.** 206 are tournament sheets from the HCS collection (13,700 moves). The other 248 are games that people copied by hand onto a German form, from the HSCS collection (13,900 moves). The app's own code cuts the tournament sheets into boxes, so the reader practises on exactly what it will see later. Every time a box comes up it looks a little different: tilted, stretched, paler, or written with a thicker pen.
+4. **Taught the chess check what people play.** A second, tiny network learned from 900,000 moves of online games which moves are likely. Where the ink fits two moves, the likelier one wins.
+5. **Tested on sheets it had never seen**, and then trained once more on all the photos for the version in the app.
+
+| Trained on | Tested on | Read letter for letter | Right after the chess check | Corrections per sheet |
+|---|---|---|---|---|
+| Drawn boxes only | 25 new sheets | 67% | 97.5% | 1.1 |
+| Drawn boxes and 138 tournament sheets | the same 25 | 86% | 99.2% | 0.4 |
+| Drawn boxes only | 20 sheets by the player above | 62% | 96.3% | 1.3 |
+| Drawn boxes and 358 photos by everybody else | the same 20 | 75% | 98.6% | 0.9 |
+
+The last line is the one to expect for somebody new with difficult handwriting. Even that is a little friendly, because we could only test on games that the typed text gives without gaps, which is about half of the collection. On 36 of the messier sheets, which the reader had not seen either, it marked 16 moves per sheet to look at (4 on the others), and on 3 of them it lost the thread.
+
+The training for the final version took about three hours on an ordinary computer without a graphics card. The scripts are in [`reader-training/`](../reader-training/README.md), and [`ocr-strategy.md`](ocr-strategy.md) compares all the ways to read a sheet.
+
+### Next
+
+1. Photograph ten of our own tournament sheets, with consent, and measure those. All the tournament sheets we have trained on use the same printed form.
+2. Train on them as well. Every sheet corrected in Pigeon gives about 80 labelled boxes.
 
 ---

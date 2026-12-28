@@ -1,3 +1,6 @@
+import { ON_PAGES } from '../config'
+import { browserApi } from './browserApi'
+
 const TOKEN_KEY = 'pigeon_token'
 const USER_KEY = 'pigeon_user'
 
@@ -57,7 +60,9 @@ async function request(path, options = {}) {
   return response.text()
 }
 
-export const api = {
+const serverApi = {
+  health: () => request('/health'),
+
   register: (body) => request('/api/v1/auth/register', { method: 'POST', body: JSON.stringify(body) }),
   login: (body) => request('/api/v1/auth/login', { method: 'POST', body: JSON.stringify(body) }),
   me: () => request('/api/v1/auth/me'),
@@ -81,6 +86,7 @@ export const api = {
   return request(`/api/v1/games/search${qs ? `?${qs}` : ''}`)
   },
   getGame: (id) => request(`/api/v1/games/${id}`),
+  createGame: (body) => request('/api/v1/games', { method: 'POST', body: JSON.stringify(body) }),
   getReview: (id) => request(`/api/v1/games/${id}/review`),
   updateMoves: (id, body) =>
     request(`/api/v1/games/${id}/moves`, { method: 'PATCH', body: JSON.stringify(body) }),
@@ -95,3 +101,5 @@ export const api = {
   },
   processUpload: (id) => request(`/api/v1/uploads/${id}/process`, { method: 'POST' }),
 }
+
+export const api = ON_PAGES ? browserApi : serverApi

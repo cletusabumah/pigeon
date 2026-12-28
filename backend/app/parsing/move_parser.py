@@ -74,7 +74,11 @@ def normalize_ocr_san(token: str) -> str:
     return cleaned
 
 
-def _split_move_tokens(move_text: str) -> list[str]:
+# An empty box, whose printed line OCR reads as dashes. A single hyphen may just separate two moves.
+EMPTY_BOX = re.compile(r"[-_–—]{2,}|[_–—]")
+
+
+def _split_move_tokens(move_text: str) -> list[str | None]:
     """Split the move portion of a line into individual SAN tokens.
 
     Default strategy: split on whitespace (``"e4 c5"`` → ``["e4", "c5"]``).
@@ -82,7 +86,13 @@ def _split_move_tokens(move_text: str) -> list[str]:
     When you are ready for stricter parsing, filter tokens with SAN_TOKEN
     or reject lines that contain garbage words.
     """
-    return [normalize_ocr_san(part) for part in move_text.split() if part.strip()]
+    tokens: list[str | None] = []
+    for part in move_text.split():
+        if re.search(r"[A-Za-z0-9]", part):
+            tokens.append(normalize_ocr_san(part))
+        elif EMPTY_BOX.fullmatch(part):
+            tokens.append(None)  # keeps the other move in its column
+    return tokens
 
 
 def parse_move_line(line: str) -> OcrMoveCandidate | None:
@@ -102,7 +112,9 @@ def parse_move_line(line: str) -> OcrMoveCandidate | None:
     if black_only:
         move_number = int(black_only.group(1))
         tokens = _split_move_tokens(black_only.group(2))
-        black = tokens[0] if tokens else None
+        black = next((token for token in tokens if token), None)
+        if black is None:
+            return None
         return OcrMoveCandidate(
             move_number=move_number,
             white=white,
@@ -114,7 +126,9 @@ def parse_move_line(line: str) -> OcrMoveCandidate | None:
     if white_line:
         move_number = int(white_line.group(1))
         tokens = _split_move_tokens(white_line.group(2))
-        white = tokens[0] if len(tokens) > 0 else None
+        if not any(tokens):
+            return None  # an empty row
+        white = tokens[0]
         black = tokens[1] if len(tokens) > 1 else None
         return OcrMoveCandidate(
             move_number=move_number,

@@ -1,0 +1,10 @@
+{
+  "name": "pigeon-reader-training",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "chess.js": "^1.4.0",
+    "onnxruntime-web": "^1.31.1",
+    "sharp": "^0.35.6"
+  }
+}

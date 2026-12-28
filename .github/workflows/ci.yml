@@ -49,6 +49,29 @@ jobs:
       working-directory: backend
       run: pytest
 
+  frontend-and-scan-service:
+    runs-on: ubuntu-latest
+    steps:
+    - name: Check out code
+      uses: actions/checkout@v4
+
+    - name: Set up Node
+      uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+
+    - name: Test and build the frontend
+      working-directory: frontend
+      run: |
+        npm ci
+        npm test
+        npm run build
+        npm run build:pages
+
+    - name: Test the scan service
+      working-directory: scan-service
+      run: npm test
+
   migrations-postgres:
     runs-on: ubuntu-latest
 
