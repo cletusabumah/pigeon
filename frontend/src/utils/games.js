@@ -4,6 +4,8 @@ import { openingKeyFromMoves } from './pgnReplay.js'
 export const POINTS = { '1-0': [1, 0], '0-1': [0, 1], '1/2-1/2': [0.5, 0.5] }
 export const NO_EVENT = 'Unsorted'
 
+export const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`
+
 /** The moves of a PGN that Pigeon wrote. Much faster than playing it through, so fine for long lists. */
 export function sansOf(pgn) {
   return pgn

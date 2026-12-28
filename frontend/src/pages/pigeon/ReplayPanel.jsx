@@ -84,7 +84,7 @@ export default function ReplayPanel({ game, onClose, onDelete }) {
             <h1>
               {game.white} – {game.black}
             </h1>
-            <p className="me-facts dim">
+            <p className="facts dim">
               {game.event !== NO_EVENT && <span>{game.event}</span>}
               {game.round ? <span>Round {game.round}</span> : null}
               {game.board ? <span>Board {game.board}</span> : null}

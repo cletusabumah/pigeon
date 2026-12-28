@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Icon from '../../components/Icon'
+import Results from '../../components/Results'
 import ScanCodeField from '../../components/ScanCodeField'
 import { ON_PAGES, USES_SCAN_SERVICE } from '../../config'
 import { useAuth } from '../../context/AuthContext'
@@ -26,6 +27,7 @@ function PlayerForm() {
         const tidy = Object.fromEntries(Object.entries(draft).map(([key, text]) => [key, text.trim()]))
         setDraft(tidy)
         saveProfile(tidy)
+        window.scrollTo({ top: 0, behavior: 'smooth' }) // on a phone, the results are above the form
       }}
     >
       <div className="panel-head">
@@ -114,7 +116,8 @@ export default function ProfileTab() {
         <Icon name="profile" size={30} /> Profile
       </h1>
       <div className="columns profile">
-        <div className="side">
+        <Results />
+        <div className="side player-side">
           <PlayerForm />
           <p className="credits">
             <a href={`${import.meta.env.BASE_URL}third-party.txt`}>Open-source work that Pigeon uses</a>

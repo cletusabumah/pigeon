@@ -6,6 +6,7 @@ import MoveEditor from '../../components/MoveEditor'
 import ScoresheetPhoto from '../../components/ScoresheetPhoto'
 import Tabs from '../../components/Tabs'
 import { usePigeon } from '../../context/PigeonContext'
+import { plural } from '../../utils/games'
 import { playThrough } from '../../utils/position'
 import { useArrowKeys } from '../../utils/useArrowKeys'
 
@@ -17,7 +18,6 @@ const RESULTS = [
 ]
 const isMarked = (m) => m.status === 'fixed' || m.status === 'unsure'
 const moveNumber = (ply) => Math.floor(ply / 2) + 1
-const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`
 
 /** The sign behind a move: [icon, words for people who cannot see it]. */
 function signFor(move) {

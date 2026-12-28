@@ -172,7 +172,7 @@ export function PigeonProvider({ children }) {
   }, [backendOnline, showToast])
 
   useEffect(() => {
-    if ((tab === 'archive' || tab === 'home') && backendOnline) {
+    if (['home', 'archive', 'profile'].includes(tab) && backendOnline) {
       loadArchive()
     }
   }, [tab, backendOnline, loadArchive])

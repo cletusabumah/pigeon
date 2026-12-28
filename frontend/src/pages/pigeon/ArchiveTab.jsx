@@ -8,11 +8,10 @@ import OpeningGames from '../../components/OpeningGames'
 import { ON_PAGES } from '../../config'
 import { usePigeon } from '../../context/PigeonContext'
 import { downloadText } from '../../utils/chessMoves'
-import { describeGames, emptiedBy, NO_EVENT } from '../../utils/games'
+import { describeGames, emptiedBy, NO_EVENT, plural } from '../../utils/games'
 import ReplayPanel from './ReplayPanel'
 
 const matches = (game, query) => [game.white, game.black, game.event, game.result].join(' ').toLowerCase().includes(query.trim().toLowerCase())
-const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`
 
 /** All tournaments, to choose one or to add one. */
 function Tournaments({ games }) {
