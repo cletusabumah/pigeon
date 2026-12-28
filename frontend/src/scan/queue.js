@@ -31,7 +31,7 @@ export async function readAnyWayUp(turns, read) {
     try {
       return { game: await read(tried), turns: tried }
     } catch (error) {
-      if (!first && error.code !== 'unreadable') throw error
+      if (error.code !== 'unreadable') throw error
       first ??= error
     }
   }

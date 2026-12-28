@@ -42,11 +42,14 @@ test('turns a photo until there is a game to be seen', async () => {
   await assert.rejects(readAnyWayUp(0, readable(9)), unreadable)
 })
 
-test('does not turn a photo when the problem is something else', async () => {
-  let count = 0
-  await assert.rejects(readAnyWayUp(0, async () => {
-    count += 1
-    throw new Error('no connection')
-  }), /no connection/)
-  assert.equal(count, 1)
+test('stops turning a photo when the problem is something else', async () => {
+  for (const failsAt of [1, 2]) {
+    let count = 0
+    const read = async () => {
+      count += 1
+      throw count === failsAt ? new Error('no connection') : Object.assign(new Error('nothing there'), { code: 'unreadable' })
+    }
+    await assert.rejects(readAnyWayUp(0, read), /no connection/)
+    assert.equal(count, failsAt)
+  }
 })
