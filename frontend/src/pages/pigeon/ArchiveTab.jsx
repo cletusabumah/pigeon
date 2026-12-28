@@ -1,226 +1,168 @@
 import { useMemo, useState } from 'react'
-import { usePigeon } from '../../context/PigeonContext'
 import { api } from '../../api/client'
+import Empty from '../../components/Empty'
+import GameList from '../../components/GameList'
+import Icon from '../../components/Icon'
+import OpeningGames from '../../components/OpeningGames'
 import { ON_PAGES } from '../../config'
+import { usePigeon } from '../../context/PigeonContext'
 import { downloadText } from '../../utils/chessMoves'
+import { describeGames, NO_EVENT } from '../../utils/games'
 import ReplayPanel from './ReplayPanel'
 
-function matchesQuery(game, players, events, query) {
-  if (!query.trim()) return true
-  const q = query.trim().toLowerCase()
-  const w = game.white_player_id ? players[game.white_player_id]?.name || '' : ''
-  const b = game.black_player_id ? players[game.black_player_id]?.name || '' : ''
-  const ev = events.find((e) => e.id === game.event_id)
-  const eventName = ev?.name || 'Unsorted'
-  const haystack = [w, b, eventName, game.result || '', game.status || ''].join(' ').toLowerCase()
-  return haystack.includes(q)
-}
+const matches = (game, query) => [game.white, game.black, game.event, game.result].join(' ').toLowerCase().includes(query.trim().toLowerCase())
+const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`
 
-export default function ArchiveTab() {
-  const { archive, activeEvent, setActiveEvent, backendOnline, loadArchive, showToast } = usePigeon()
-  const [query, setQuery] = useState('')
-  const [newEventName, setNewEventName] = useState('')
+/** All tournaments, to choose one or to add one. */
+function Tournaments({ games }) {
+  const { archive, activeEvent, setActiveEvent, loadArchive, showToast } = usePigeon()
+  const [adding, setAdding] = useState(false)
+  const [name, setName] = useState('')
   const [creating, setCreating] = useState(false)
-  const [replayGame, setReplayGame] = useState(null)
+  const count = (event) => games.filter((g) => g.event === event).length
+  const names = archive.events.map((e) => e.name).sort((a, b) => a.localeCompare(b))
+  if (count(NO_EVENT)) names.push(NO_EVENT)
 
-  const byEvent = useMemo(() => {
-    const grouped = {}
-    for (const g of archive.games) {
-      const ev = archive.events.find((e) => e.id === g.event_id)
-      const name = ev?.name || 'Unsorted'
-      if (!matchesQuery(g, archive.players, archive.events, query)) continue
-      grouped[name] = grouped[name] || []
-      grouped[name].push(g)
-    }
-    return grouped
-  }, [archive, query])
-
-  const eventNames = Object.keys(byEvent).sort()
-
-  async function handleCreateEvent(e) {
+  async function create(e) {
     e.preventDefault()
-    const name = newEventName.trim()
-    if (!name) return
+    const title = name.trim()
+    if (!title) return
     setCreating(true)
     try {
-      await api.createEvent({ name })
-      setNewEventName('')
+      await api.createEvent({ name: title })
+      setName('')
+      setAdding(false)
       await loadArchive()
-      showToast(`Created event: ${name}`)
+      showToast(`Added ${title}`)
     } catch (err) {
-      showToast(`Could not create event: ${err.message}`)
+      showToast(`Could not add the tournament: ${err.message}`)
     } finally {
       setCreating(false)
     }
   }
 
+  return (
+    <section className="panel tournaments">
+      <div className="panel-head">
+        <h2>Tournaments</h2>
+      </div>
+      <ul>
+        {[null, ...names].map((event) => (
+          <li key={event ?? ''}>
+            <button type="button" aria-pressed={event === activeEvent} onClick={() => setActiveEvent(event)}>
+              <span>{event ?? 'All games'}</span>
+              <span className="dim">{event ? count(event) : games.length}</span>
+            </button>
+          </li>
+        ))}
+        <li>
+          <button type="button" className="new-tournament" aria-expanded={adding} onClick={() => setAdding(!adding)}>
+            <Icon name="plus" size={16} /> New tournament
+          </button>
+        </li>
+      </ul>
+      {adding && (
+        <form className="field-and-button" onSubmit={create}>
+          <label className="field">
+            <span>Name of the tournament</span>
+            <input type="text" value={name} onChange={(e) => setName(e.target.value)} placeholder="Nairobi County Open 2026" autoFocus />
+          </label>
+          <button type="submit" className="btn" disabled={creating || !name.trim()}>
+            {creating ? 'Adding…' : 'Add'}
+          </button>
+        </form>
+      )}
+    </section>
+  )
+}
+
+export default function ArchiveTab() {
+  const { archive, activeEvent, backendOnline, loadArchive, openTab, gameId, profile, reviewGames } = usePigeon()
+  const [query, setQuery] = useState('')
+  const games = useMemo(() => describeGames(archive), [archive])
+  const title = (
+    <h1 className="page-title">
+      <Icon name="archive" size={30} /> Archive
+    </h1>
+  )
+
   if (backendOnline === false) {
     return (
-      <div className="pigeon-card" data-label="Archive">
-        <p style={{ fontSize: 12, opacity: 0.7 }}>
+      <>
+        {title}
+        <Empty title={ON_PAGES ? 'This browser does not store games' : 'The Pigeon server cannot be reached'}>
           {ON_PAGES
-            ? 'This browser does not let Pigeon store games. Private browsing or blocked site data can cause this.'
-            : 'Backend offline — start the FastAPI server to load your synced archive.'}
-        </p>
-      </div>
-    )
-  }
-
-  if (backendOnline === null) {
-    return <div className="pigeon-empty">Checking backend…</div>
-  }
-
-  if (replayGame) {
-    return (
-      <ReplayPanel
-        gameId={replayGame.id}
-        white={replayGame.white}
-        black={replayGame.black}
-        onClose={() => setReplayGame(null)}
-      />
-    )
-  }
-
-  const saved = archive.games.filter((g) => g.pgn)
-  const searchBar = (
-    <div className="pigeon-card" data-label="Search">
-      <input
-        type="text"
-        placeholder="Filter by player, tournament, result…"
-        value={query}
-        onChange={(e) => setQuery(e.target.value)}
-      />
-      {saved.length > 0 && (
-        <button
-          type="button"
-          className="ghost"
-          style={{ marginTop: 10 }}
-          onClick={() => downloadText('pigeon-games.pgn', saved.map((g) => g.pgn).join('\n\n'))}
-        >
-          Download {saved.length === 1 ? 'the game' : `all ${saved.length} games`} (PGN)
-        </button>
-      )}
-    </div>
-  )
-
-  const createEventForm = (
-    <div className="pigeon-card" data-label="New Tournament">
-      <form onSubmit={handleCreateEvent} className="pigeon-field-row" style={{ marginBottom: 0 }}>
-        <div>
-          <label>Event name</label>
-          <input
-            type="text"
-            placeholder="e.g. NC Opens 2024"
-            value={newEventName}
-            onChange={(e) => setNewEventName(e.target.value)}
-          />
-        </div>
-        <div style={{ display: 'flex', alignItems: 'flex-end' }}>
-          <button type="submit" className="primary" style={{ marginTop: 0 }} disabled={creating}>
-            {creating ? 'Creating…' : 'Create event'}
-          </button>
-        </div>
-      </form>
-    </div>
-  )
-
-  if (activeEvent && byEvent[activeEvent]) {
-    const games = byEvent[activeEvent]
-    return (
-      <>
-        {searchBar}
-        <button type="button" className="ghost" style={{ marginBottom: 14 }} onClick={() => setActiveEvent(null)}>
-          ← All tournaments
-        </button>
-        <div className="pigeon-card" data-label={ON_PAGES ? activeEvent : `${activeEvent} (synced)`}>
-          {games.map((g) => {
-            const w = g.white_player_id ? archive.players[g.white_player_id]?.name : '?'
-            const b = g.black_player_id ? archive.players[g.black_player_id]?.name : '?'
-            return (
-              <div key={g.id} className="pigeon-game-row">
-                <div className="pigeon-result-badge">{g.result || '*'}</div>
-                <div>
-                  {w} <span style={{ opacity: 0.5 }}>vs</span> {b}{' '}
-                  <span style={{ opacity: 0.5 }}>
-                    · R{g.round || '?'}
-                    {g.board ? ` · Bd${g.board}` : ''} · {g.status}
-                  </span>
-                </div>
-                <div style={{ display: 'flex', gap: 6 }}>
-                  {g.pgn && g.status === 'verified' && (
-                    <button
-                      type="button"
-                      className="ghost"
-                      style={{ padding: '4px 8px', fontSize: 10 }}
-                      onClick={() => setReplayGame({ id: g.id, white: w, black: b })}
-                    >
-                      Replay
-                    </button>
-                  )}
-                  {g.pgn ? (
-                    <button
-                      type="button"
-                      className="ghost"
-                      style={{ padding: '4px 8px', fontSize: 10 }}
-                      onClick={async () => {
-                        const pgn = await api.exportPgn(g.id)
-                        downloadText(`${w}_vs_${b}.pgn`, pgn)
-                      }}
-                    >
-                      PGN
-                    </button>
-                  ) : (
-                    <span style={{ opacity: 0.6, fontSize: 10 }}>unverified</span>
-                  )}
-                </div>
-              </div>
-            )
-          })}
-        </div>
+            ? 'Private browsing or blocked site data can cause this. Open Pigeon in a normal window, or allow site data for this page.'
+            : 'Start the FastAPI server to see your saved games.'}
+        </Empty>
       </>
     )
   }
+  if (!archive.loaded) return <OpeningGames title={title} />
 
-  if (!eventNames.length) {
-    return (
-      <>
-        {createEventForm}
-        {searchBar}
-        <div className="pigeon-empty">
-          {query
-            ? 'No games match that search.'
-            : 'Your permanent archive is empty. Save verified games from the Review tab to start building it.'}
-          <br />
-          <button type="button" className="ghost" style={{ marginTop: 14 }} onClick={loadArchive}>
-            Refresh
-          </button>
-        </div>
-      </>
-    )
-  }
+  const replayed = games.find((g) => g.id === gameId)
+  if (replayed) return <ReplayPanel key={replayed.id} game={replayed} onClose={() => openTab('archive')} />
 
+  const shown = games.filter((g) => (!activeEvent || g.event === activeEvent) && matches(g, query))
+  const waiting = reviewGames.length
+  const those = shown.length < games.length ? `these ${shown.length}` : `all ${shown.length}`
   return (
     <>
-      {createEventForm}
-      {searchBar}
-      <div className="pigeon-tourn-list">
-        {eventNames.map((name) => (
-          <button key={name} type="button" className="pigeon-tourn-item" onClick={() => setActiveEvent(name)}>
-            <div>
-              <div className="name">
-                {name}
-                {!ON_PAGES && <span className="pigeon-tag" style={{ background: 'var(--board-green)' }}>synced</span>}
-              </div>
-              <div className="meta">
-                {byEvent[name].length} game{byEvent[name].length === 1 ? '' : 's'}
-                {ON_PAGES ? '' : ' on backend'}
-              </div>
+      <div className="page-head">
+        {title}
+        <div className="page-actions">
+          {!ON_PAGES && (
+            <button type="button" className="text-btn" onClick={loadArchive}>
+              <Icon name="turn" size={16} /> Load again
+            </button>
+          )}
+          {shown.length > 0 && (
+            <button type="button" className="btn" onClick={() => downloadText('pigeon-games.pgn', shown.map((g) => g.pgn).join('\n\n'))}>
+              <Icon name="download" /> Download {shown.length > 1 && those}
+            </button>
+          )}
+        </div>
+      </div>
+      {waiting > 0 && (
+        <button type="button" className="panel waiting" onClick={() => openTab('review')}>
+          <Icon name="review" size={22} />
+          <span>{plural(waiting, 'game')} waiting in Review</span>
+          <Icon name="right" size={16} />
+        </button>
+      )}
+      <div className="columns archive">
+        <div>
+          {games.length > 0 && (
+            <div className="field-with-icon">
+              <Icon name="search" />
+              <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Player, tournament or result" aria-label="Search the archive" />
             </div>
-            <div className="mono" style={{ fontSize: 11 }}>
-              open →
-            </div>
-          </button>
-        ))}
+          )}
+          {shown.length > 0 ? (
+            <section className="panel">
+              <GameList
+                games={shown}
+                me={profile.name}
+                onOpen={(game) => openTab(`archive/${game.id}`)}
+                onDownload={(game) => downloadText(`${game.white}_vs_${game.black}.pgn`, game.pgn)}
+              />
+            </section>
+          ) : games.length ? (
+            <div className="panel panel-body soft">{query ? `No game matches “${query}”${activeEvent ? ` in ${activeEvent}` : ''}.` : 'No games in this tournament yet.'}</div>
+          ) : (
+            <Empty
+              title="No saved games yet"
+              actions={
+                <button type="button" className="btn green wide" onClick={() => openTab('scan')}>
+                  <Icon name="camera" size={24} /> Scan a scoresheet
+                </button>
+              }
+            >
+              Games come here once you have checked them and pressed “Save to archive”.
+            </Empty>
+          )}
+        </div>
+        <Tournaments games={games} />
       </div>
     </>
   )

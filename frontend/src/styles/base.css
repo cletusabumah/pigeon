@@ -1,0 +1,470 @@
+/* The look of Pigeon: a dark room, a green board, and one green button for the main thing to do. */
+
+:root {
+  --page: #302e2b;
+  --panel: #262421;
+  --sunken: #1e1c19; /* fields, and the rows of a move list */
+  --raised: #3c3a37; /* what can be pressed */
+  --raised-hover: #4a4744;
+  --line: rgb(255 255 255 / 0.08);
+
+  --text: #ffffff;
+  --text-soft: #c8c5c1;
+  --text-dim: #a19e9a;
+
+  --green: #81b64c; /* signs and links */
+  --green-button: #69a03a; /* darker, so that white text on it is easy to read */
+  --green-button-hover: #74aa42;
+  --green-edge: #446f22;
+  --yellow: #f7c631; /* compare this */
+  --red: #ff7a6b; /* this is wrong */
+  --red-button: #c93a2d;
+  --red-edge: #8f2519;
+  --blue: #6ba7d6;
+  --orange: #f0a24a;
+
+  --board-light: #ebecd0;
+  --board-dark: #739552;
+
+  --headings: 'Montserrat Variable', 'Montserrat', 'Segoe UI', system-ui, sans-serif;
+  --reading: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+
+  color-scheme: dark;
+  scrollbar-color: #5a5652 transparent;
+  color: var(--text);
+  background: var(--page);
+  font: 400 15px/1.5 var(--reading);
+  -webkit-text-size-adjust: 100%;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body,
+h1,
+h2,
+h3,
+p,
+ul,
+ol,
+figure {
+  margin: 0;
+}
+
+ul,
+ol {
+  padding: 0;
+  list-style: none;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--headings);
+  font-weight: 800;
+  line-height: 1.2;
+  text-wrap: balance;
+}
+
+h1 {
+  font-size: 26px;
+}
+
+h2 {
+  font-size: 17px;
+}
+
+h3 {
+  font-size: 15px;
+}
+
+a {
+  color: var(--green);
+}
+
+img,
+svg {
+  display: block;
+}
+
+.icon {
+  flex: none;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+button:disabled {
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 3px solid var(--green);
+  outline-offset: 2px;
+}
+
+.soft {
+  color: var(--text-soft);
+}
+
+.dim {
+  color: var(--text-dim);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Buttons. Each has a thicker lower edge and goes down when it is pressed. */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 18px 3px;
+  border-radius: 8px;
+  background: var(--raised);
+  box-shadow: inset 0 -3px 0 rgb(0 0 0 / 0.28);
+  color: var(--text);
+  font: 700 15px/1.2 var(--headings);
+  text-align: center;
+  text-decoration: none;
+}
+
+.btn:active:not(:disabled) {
+  padding: 3px 18px 0;
+  box-shadow: none;
+}
+
+.btn:disabled {
+  opacity: 0.45;
+}
+
+.btn.busy:disabled {
+  opacity: 0.8;
+}
+
+.btn.green {
+  min-height: 56px;
+  padding-bottom: 5px;
+  border-radius: 10px;
+  background: var(--green-button);
+  box-shadow: inset 0 -5px 0 var(--green-edge);
+  font-size: 19px;
+  font-weight: 800;
+}
+
+.btn.green:active:not(:disabled) {
+  padding: 5px 18px 0;
+}
+
+.btn.red {
+  background: var(--red-button);
+  box-shadow: inset 0 -3px 0 var(--red-edge);
+}
+
+.btn.wide {
+  width: 100%;
+}
+
+.icon-btn {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  border-radius: 8px;
+  color: var(--text-soft);
+}
+
+.text-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  color: var(--text-soft);
+  font: 600 14px/1.2 var(--headings);
+}
+
+@media (hover: hover) {
+  .btn:hover:not(:disabled) {
+    background: var(--raised-hover);
+  }
+
+  .btn.green:hover:not(:disabled) {
+    background: var(--green-button-hover);
+  }
+
+  .btn.red:hover:not(:disabled) {
+    background: #d84a3b;
+  }
+
+  .icon-btn:hover {
+    background: var(--raised);
+    color: var(--text);
+  }
+
+  .text-btn:hover {
+    color: var(--text);
+  }
+}
+
+/* Panels */
+
+.panel {
+  overflow: hidden;
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 52px;
+  padding: 4px 16px;
+}
+
+.panel-body {
+  padding: 16px;
+}
+
+.panel-head + .panel-body {
+  padding-top: 4px;
+}
+
+/* Tabs on top of a panel */
+
+.tabs {
+  display: flex;
+  background: var(--sunken);
+}
+
+.tabs button {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 0 12px;
+  border-bottom: 3px solid transparent;
+  color: var(--text-dim);
+  font: 700 15px/1.2 var(--headings);
+}
+
+.tabs button[aria-pressed='true'] {
+  border-color: var(--green);
+  background: var(--panel);
+  color: var(--text);
+}
+
+.tabs button:focus-visible {
+  outline-offset: -4px;
+}
+
+.dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--yellow);
+}
+
+/* Fields */
+
+.field {
+  display: block;
+  color: var(--text-soft);
+  font-size: 14px;
+}
+
+.field > span {
+  display: block;
+  margin-bottom: 6px;
+}
+
+input:not([type='file']),
+select,
+textarea {
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 12px;
+  border: 1px solid rgb(255 255 255 / 0.16);
+  border-radius: 6px;
+  background-color: var(--sunken);
+  color: var(--text);
+  font-size: 15px;
+  line-height: 1.4;
+}
+
+/* iPhones give a date field its own height and centre its text. */
+input[type='date'] {
+  min-width: 0;
+  appearance: none;
+  text-align: left;
+}
+
+select {
+  appearance: none;
+  padding-right: 36px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m6 9 6 6 6-6' fill='none' stroke='%23c8c5c1' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-position: right 12px center;
+  background-size: 16px;
+  background-repeat: no-repeat;
+}
+
+textarea {
+  display: block;
+  resize: vertical;
+}
+
+input::placeholder,
+textarea::placeholder {
+  color: #8d8a86;
+  opacity: 1;
+}
+
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 2px solid var(--green);
+  outline-offset: 0;
+}
+
+.field-with-icon {
+  position: relative;
+}
+
+.field-with-icon .icon {
+  position: absolute;
+  top: 50%;
+  left: 13px;
+  translate: 0 -50%;
+  color: var(--text-dim);
+  pointer-events: none;
+}
+
+.field-with-icon input {
+  padding-left: 44px;
+}
+
+/* iPhones zoom in on the page when someone taps a field with smaller text. */
+@media (pointer: coarse) {
+  input:not([type='file']),
+  select,
+  textarea {
+    font-size: 16px;
+  }
+}
+
+/* Short messages next to what they are about */
+
+.note {
+  display: flex;
+  gap: 10px;
+  color: var(--text-soft);
+  font-size: 14px;
+}
+
+.note .icon {
+  margin-top: 1px;
+  color: var(--text-dim);
+}
+
+.note.warn .icon {
+  color: var(--yellow);
+}
+
+.note.bad {
+  color: var(--red);
+}
+
+.note.bad .icon {
+  color: inherit;
+}
+
+.spinner {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  border: 3px solid rgb(255 255 255 / 0.25);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    rotate: 360deg;
+  }
+}
+
+/* A question that needs an answer before anything happens */
+
+dialog {
+  width: min(400px, calc(100vw - 32px));
+  padding: 0;
+  border: 0;
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--text);
+  text-align: center;
+}
+
+dialog::backdrop {
+  background: rgb(0 0 0 / 0.65);
+}
+
+.dialog {
+  padding: 24px;
+}
+
+.dialog p {
+  margin: 8px 0 20px;
+  color: var(--text-soft);
+}
+
+.dialog-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  /* Stopped, this would look broken. */
+  .spinner {
+    animation-duration: 2.4s !important;
+  }
+}

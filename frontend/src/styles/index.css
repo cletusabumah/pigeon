@@ -1,0 +1,11 @@
+/* The look of Pigeon. The colors are at the top of base.css. */
+
+@import './base.css';
+@import './board.css';
+@import './frame.css';
+@import './home.css';
+@import './archive.css';
+@import './scan.css';
+@import './review.css';
+@import './replay.css';
+@import './account.css';
