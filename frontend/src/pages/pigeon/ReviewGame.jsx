@@ -73,11 +73,11 @@ function Details({ game }) {
   const field = (key, label, options) => (
     <label className="field">
       <span>{label}</span>
-      <input type="text" value={game[key] || ''} onChange={(e) => updateReviewGame(game.id, { [key]: e.target.value })} {...options} />
+      <input type="text" maxLength={255} value={game[key] || ''} onChange={(e) => updateReviewGame(game.id, { [key]: e.target.value })} {...options} />
     </label>
   )
   return (
-    <div className="panel-body details">
+    <div className="panel-body details" inert={Boolean(game.busy)}>
       {field('white', 'White')}
       {field('black', 'Black')}
       <label className="field">
@@ -90,11 +90,11 @@ function Details({ game }) {
           ))}
         </select>
       </label>
-      {field('date', 'Date', { type: 'date' })}
+      {field('date', 'Date', { type: 'date', max: '9999-12-31' })}
       {field('tournament', 'Tournament')}
-      {field('section', 'Section', { placeholder: 'Open, U1800…' })}
-      {field('round', 'Round', { inputMode: 'numeric' })}
-      {field('board', 'Board', { inputMode: 'numeric' })}
+      {field('section', 'Section', { placeholder: 'Open, U1800…', maxLength: 100 })}
+      {field('round', 'Round', { inputMode: 'numeric', maxLength: 5 })}
+      {field('board', 'Board', { inputMode: 'numeric', maxLength: 5 })}
     </div>
   )
 }
@@ -103,12 +103,13 @@ export default function ReviewGame({ game }) {
   const { setMove, addMove, removeMove, saveReviewGame, discardGame } = usePigeon()
   const [part, setPart] = useState('moves')
   const [view, setView] = useState(game.photo ? 'photo' : 'board')
-  const [open, setOpen] = useState(null) // the move whose editor is open
+  const [chosen, setOpen] = useState(null) // the move whose editor is open
   const [jumps, setJumps] = useState(0) // so that "Go to move" also scrolls back to an open editor
   const [asking, setAsking] = useState(false)
   const head = useRef(null)
   const panel = useRef(null)
-  const { moves, checking, busy } = game
+  const { moves, checking, busy } = game // while it is busy, nothing can be changed that would then be lost
+  const open = moves[chosen] ? chosen : null // another tab may have removed it
 
   const steps = useMemo(() => playThrough(moves.map((m) => m.san)), [moves])
   const at = open === null ? steps.length - 1 : Math.min(open + 1, steps.length - 1)
@@ -130,7 +131,7 @@ export default function ReviewGame({ game }) {
   }
   useArrowKeys((by) => {
     const ply = open === null ? 0 : open + by
-    if (part !== 'moves' || !Number.isFinite(by) || !moves[ply]) return false
+    if (busy || part !== 'moves' || !Number.isFinite(by) || !moves[ply]) return false
     setOpen(ply)
     return true
   })
@@ -171,7 +172,7 @@ export default function ReviewGame({ game }) {
         {part === 'details' ? (
           <Details game={game} />
         ) : (
-          <div className="moves review-moves">
+          <div className="moves review-moves" inert={Boolean(busy)}>
             {Array.from({ length: Math.ceil(moves.length / 2) }, (_, row) => {
               const odd = row % 2 ? 'odd' : ''
               const cell = (ply) => <Move move={moves[ply]} odd={odd} open={open === ply} onClick={() => setOpen(open === ply ? null : ply)} />

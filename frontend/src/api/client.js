@@ -1,8 +1,10 @@
 import { ON_PAGES } from '../config'
+import { tellOtherTabs } from '../utils/otherTabs'
 import { browserApi } from './browserApi'
 
 const TOKEN_KEY = 'pigeon_token'
 const USER_KEY = 'pigeon_user'
+const MINUTE = 60_000
 
 export function getToken() {
   return localStorage.getItem(TOKEN_KEY)
@@ -23,7 +25,7 @@ export function clearAuth() {
   localStorage.removeItem(USER_KEY)
 }
 
-async function request(path, options = {}) {
+async function request(path, { timeout = MINUTE, ...options } = {}) {
   const headers = { ...(options.headers || {}) }
   const token = getToken()
   if (token && token !== 'local-dev') {
@@ -34,7 +36,10 @@ async function request(path, options = {}) {
     headers['Content-Type'] = 'application/json'
   }
 
-  const response = await fetch(path, { ...options, headers })
+  const signal = AbortSignal.timeout?.(timeout) // older browsers wait as long as it takes
+  const response = await fetch(path, { ...options, headers, signal }).catch((error) => {
+    throw new Error(error.name === 'TimeoutError' ? 'The server does not answer. Try again.' : 'The server cannot be reached.')
+  })
 
   if (response.status === 401 && token && token !== 'local-dev') {
     clearAuth()
@@ -47,12 +52,14 @@ async function request(path, options = {}) {
     try {
       const data = await response.json()
       detail = data.detail || detail
+      if (Array.isArray(detail)) detail = detail.map(({ loc, msg }) => `${loc.at(-1)}: ${msg}`).join(', ')
     } catch {
       /* plain text error */
     }
-    throw Object.assign(new Error(typeof detail === 'string' ? detail : JSON.stringify(detail)), { status: response.status })
+    throw Object.assign(new Error(detail), { status: response.status })
   }
 
+  if (options.method) tellOtherTabs() // it was more than a question
   if (response.status === 204) return null // done, and nothing to say
 
   const contentType = response.headers.get('content-type') || ''
@@ -89,7 +96,25 @@ const serverApi = {
   },
   getGame: (id) => request(`/api/v1/games/${id}`),
   createGame: (body) => request('/api/v1/games', { method: 'POST', body: JSON.stringify(body) }),
-  deleteGame: (id) => request(`/api/v1/games/${id}`, { method: 'DELETE' }),
+  /**
+   * Sent again with the same id, for example because the answer got lost, it is still one game. With
+   * `unsavedOnly`, this fails if the game was saved or discarded on another device.
+   */
+  archiveGame: (id, sheet, { photo, unsavedOnly }) => {
+    const form = new FormData()
+    form.append('game', JSON.stringify(sheet))
+    if (photo) form.append('photo', photo, 'scoresheet.jpg')
+    const path = `/api/v1/games/${id}${unsavedOnly ? '?unsaved_only=true' : ''}`
+    return request(path, { method: 'PUT', body: form, timeout: 3 * MINUTE })
+  },
+  /** If it was deleted somewhere else already, that is fine too. */
+  deleteGame: async (id) => {
+    try {
+      await request(`/api/v1/games/${id}`, { method: 'DELETE' })
+    } catch (error) {
+      if (error.status !== 404) throw error
+    }
+  },
   /** For a game that is still being checked. If it is in the archive already, it stays there, and this says true. */
   discardGame: async (id) => {
     try {
@@ -106,13 +131,18 @@ const serverApi = {
   verifyGame: (id) => request(`/api/v1/games/${id}/verify`, { method: 'POST' }),
   exportPgn: (id) => request(`/api/v1/games/${id}/pgn`),
 
-  upload: (file, gameId) => {
+  upload: (file) => {
     const form = new FormData()
     form.append('file', file)
-    const qs = gameId ? `?game_id=${gameId}` : ''
-    return request(`/api/v1/uploads${qs}`, { method: 'POST', body: form })
+    return request('/api/v1/uploads', { method: 'POST', body: form })
   },
-  processUpload: (id) => request(`/api/v1/uploads/${id}/process`, { method: 'POST' }),
+  processUpload: (id) => request(`/api/v1/uploads/${id}/process`, { method: 'POST', timeout: 5 * MINUTE }),
+  /** Reads a photo on the server and gives the id of its game. As with a game, sending it again is safe. */
+  readPhoto: async (photo, { scanId }) => {
+    const form = new FormData()
+    form.append('photo', photo, 'scoresheet.jpg')
+    return (await request(`/api/v1/scans/${scanId}`, { method: 'PUT', body: form, timeout: 5 * MINUTE })).game_id
+  },
 }
 
 export const api = ON_PAGES ? browserApi : serverApi

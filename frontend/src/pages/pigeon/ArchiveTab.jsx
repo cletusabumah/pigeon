@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { api } from '../../api/client'
 import Confirm from '../../components/Confirm'
 import Empty from '../../components/Empty'
@@ -82,7 +82,7 @@ function Tournaments({ games, names, chosen }) {
 
 /** Asks before a saved game is deleted. */
 function DeleteGame({ game, onClose }) {
-  const { archive, deleteGame, gameId, openTab, showToast } = usePigeon()
+  const { archive, deleteGame, showToast } = usePigeon()
   const [tournament] = emptiedBy(archive.games.find((g) => g.id === game.id), archive)
   const named = game.white !== '?' && game.black !== '?'
   const players = `${game.white} – ${game.black}`
@@ -91,7 +91,6 @@ function DeleteGame({ game, onClose }) {
     onClose()
     try {
       await deleteGame(game.id)
-      if (gameId) openTab('archive', { replace: true })
       showToast(named ? `Deleted ${players}` : 'Deleted the game')
     } catch (err) {
       showToast(`Could not delete the game: ${err.message}`)
@@ -114,6 +113,11 @@ export default function ArchiveTab() {
   const [query, setQuery] = useState('')
   const [deleting, setDeleting] = useState(null)
   const games = useMemo(() => describeGames(archive), [archive])
+  const replayed = games.find((g) => g.id === gameId)
+  const missing = archive.loaded && gameId && !replayed
+  useEffect(() => {
+    if (missing) openTab('archive', { replace: true }) // it was deleted, here or somewhere else
+  }, [missing, openTab])
   const title = (
     <h1 className="page-title">
       <Icon name="archive" size={30} /> Archive
@@ -135,7 +139,6 @@ export default function ArchiveTab() {
   if (!archive.loaded) return <OpeningGames title={title} />
 
   const question = deleting && <DeleteGame game={deleting} onClose={() => setDeleting(null)} />
-  const replayed = games.find((g) => g.id === gameId)
   if (replayed) {
     return (
       <>

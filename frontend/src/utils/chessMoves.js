@@ -7,7 +7,7 @@ export const BLANK_SHEET = { tournament: '', section: '', round: '', board: '', 
 
 /** A scanned game as the review screen uses it; its moves still have to be checked. */
 export function reviewToLocalGame(review) {
-  const game = { id: review.game_id, backendGameId: review.game_id, photo: review.scoresheet_url }
+  const game = { id: review.game_id, photo: review.scoresheet_url }
   if (review.draft) return { ...review.draft, ...game }
   const moves = review.moves
     .flatMap((pair) => [pair.white, pair.black])
