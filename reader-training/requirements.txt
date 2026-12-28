@@ -1,0 +1,10 @@
+fonttools[woff]
+numpy
+onnx
+onnx2torch
+onnxruntime
+opencv-python-headless
+pillow
+pyarrow
+scikit-image
+torch
