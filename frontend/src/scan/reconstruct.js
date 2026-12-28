@@ -186,6 +186,7 @@ function findNotes(moves, costs) {
  *   'fixed'    misread, and corrected because only this fits the rest of the game
  *   'problem'  the player has to say what was played here
  *   'pending'  cannot be checked until the problem before it is settled
+ *   `illegal` says that what was read is no move in this position, however loosely it may be written.
  *   The result can be longer than the input: a move that seems to have been left off the
  *   sheet is added with `missing: true` and status 'problem'. It can also be shorter: notes
  *   after the last move are left out. For a problem, `san` is only the best guess, there to
@@ -228,6 +229,11 @@ export function reconstructGame(input) {
     const sans = [...first, ...nearest.slice(0, 5).map((o) => o.move)].map(sanOf)
     return [...new Set(sans.filter(Boolean))].slice(0, 5)
   }
+  const isIllegal = (raw) => {
+    const reading = cleanReading(raw)
+    const without = reading.replace('x', '') // an "x" too many is only a slip
+    return !!reading && !legalMoves(pos).some((move) => Math.min(matchCost(reading, move), matchCost(without, move)) <= SAME_MOVE)
+  }
 
   const moves = path.map((n, k) => {
     // "Bb5" from another square is still "Bb5", unless both bishops could really go there.
@@ -256,13 +262,14 @@ export function reconstructGame(input) {
     const clueless = empty && rivalMoves.filter((r) => r.behind < TIE).length >= FEW
     entry.suggestions = clueless ? [] : suggest(n.forgotten ? -1 : n.index, [n.move, ...rivalMoves.slice(0, 3).map((r) => r.move)])
     entry.san = sanOf(n.move)
+    entry.illegal = isIllegal(entry.raw)
     chess.move(entry.san)
     pos = play(pos, n.move)
     return entry
   })
   for (let i = stuckAt; i < input.length; i += 1) {
     const here = i === stuckAt
-    const entry = { ...input[i], san: input[i].locked || input[i].raw || '', status: here ? 'problem' : 'pending' }
+    const entry = { ...input[i], san: input[i].locked || input[i].raw || '', status: here ? 'problem' : 'pending', illegal: here && isIllegal(input[i].raw) }
     entry.suggestions = here ? suggest(i) : []
     if (here) delete entry.locked // that move cannot have been played here
     moves.push(entry)
