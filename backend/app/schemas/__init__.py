@@ -159,6 +159,7 @@ class CheckedGame(BaseModel):
     round: int | None = Field(None, ge=0, lt=2**31)
     board: int | None = Field(None, ge=0, lt=2**31)
     date: dt.date | None = None
+    replaces: str | None = None  # the PGN in the archive that this version takes the place of
 
 
 class MessageResponse(BaseModel):

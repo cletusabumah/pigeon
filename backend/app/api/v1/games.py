@@ -163,8 +163,9 @@ async def save_game(
     Everything happens in one step, so a game cannot be half saved. The app chooses the id. So if an
     answer gets lost, sending the game again saves the same one, and not a second one.
 
-    With `unsaved_only`, the game must still be waiting for review. If it was saved or discarded on
-    another device, nothing changes, and the answer is 409.
+    If the archive has another version of it already, nothing changes, and the answer is 409. So a request
+    that comes late cannot undo a later one. To correct a saved game, send its PGN along as `replaces`.
+    With `unsaved_only`, the answer is also 409 if the game was discarded on another device.
     """
     picture = (await read_photo(photo), photo.content_type, photo.filename) if photo else None
     try:

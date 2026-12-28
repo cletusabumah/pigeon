@@ -5,6 +5,7 @@ import io
 import json
 from uuid import uuid4
 
+import chess.pgn
 import pytest
 from sqlalchemy import func, select
 
@@ -61,11 +62,29 @@ async def test_a_game_is_saved_with_everything_at_once(client, sample_png, photo
 
 
 @pytest.mark.asyncio
-async def test_saving_again_replaces_the_game(client, sample_png, photos):
+async def test_quotation_marks_in_names_do_not_break_the_pgn(client):
     game_id = uuid4()
-    await _save(client, game_id, photo=sample_png)
+    await _save(client, game_id, {"moves": ["e4"], "white_name": 'Amina "Ami" Diallo', "event_name": "A\\B"})
+
+    game = (await client.get(f"/api/v1/games/{game_id}")).json()
+    headers = chess.pgn.read_game(io.StringIO(game["pgn"])).headers
+    assert (headers["White"], headers["Event"]) == ("Amina 'Ami' Diallo", "A'B")
+    assert 'Amina "Ami" Diallo' in await _names(client, "players")
+
+
+@pytest.mark.asyncio
+async def test_a_corrected_version_replaces_the_one_that_it_knows(client, sample_png, photos):
+    game_id = uuid4()
     corrected = {"moves": ["d4"], "result": "*", "black_name": "Bryan", "event_name": "Club nights"}
-    assert (await _save(client, game_id, corrected, photo=sample_png)).status_code == 204
+    for _ in range(2):  # sent twice, and nobody notices
+        assert (await _save(client, game_id, photo=sample_png)).status_code == 204
+    assert (await _save(client, game_id, corrected, photo=sample_png)).status_code == 409
+
+    corrected["replaces"] = (await client.get(f"/api/v1/games/{game_id}")).json()["pgn"]
+    for _ in range(2):
+        assert (await _save(client, game_id, corrected, photo=sample_png)).status_code == 204
+    # The first version comes once more, after a long way through the network.
+    assert (await _save(client, game_id, photo=sample_png)).status_code == 409
 
     [game] = (await client.get("/api/v1/games")).json()
     assert (game["result"], game["round"], game["board"], game["white_player_id"]) == ("*", None, None, None)
@@ -98,10 +117,14 @@ async def test_names_that_other_games_have_stay_the_same_there(client):
         (await client.post("/api/v1/games", json={"white_player_id": player, "event_id": event})).json()["id"]
         for _ in range(2)
     ]
-    await _save(client, one, {"moves": ["e4"], "white_name": "Aminata", "event_name": "Open"})
+    corrected = {"moves": ["e4"], "white_name": "Aminata", "event_name": "Club night", "section": "U16"}
+    await _save(client, one, corrected)
+    pgn = (await client.get(f"/api/v1/games/{one}")).json()["pgn"]
+    await _save(client, one, {**corrected, "event_name": "Open", "replaces": pgn})
 
     other = (await client.get(f"/api/v1/games/{two}")).json()
     assert (other["white_player_id"], other["event_id"]) == (player, event)
+    assert (await client.get(f"/api/v1/events/{event}")).json()["section"] is None
     assert await _names(client, "players") == ["Amina", "Aminata"]
     assert await _names(client, "events") == ["Club night", "Open"]
 

@@ -69,11 +69,11 @@ function Checks({ moves, checking, onGo }) {
 }
 
 function Details({ game }) {
-  const { updateReviewGame } = usePigeon()
+  const { correctGame } = usePigeon()
   const field = (key, label, options) => (
     <label className="field">
       <span>{label}</span>
-      <input type="text" maxLength={255} value={game[key] || ''} onChange={(e) => updateReviewGame(game.id, { [key]: e.target.value })} {...options} />
+      <input type="text" maxLength={255} value={game[key] || ''} onChange={(e) => correctGame(game, { [key]: e.target.value })} {...options} />
     </label>
   )
   return (
@@ -82,7 +82,7 @@ function Details({ game }) {
       {field('black', 'Black')}
       <label className="field">
         <span>Result</span>
-        <select value={game.result} onChange={(e) => updateReviewGame(game.id, { result: e.target.value })}>
+        <select value={game.result} onChange={(e) => correctGame(game, { result: e.target.value })}>
           {RESULTS.map(([value, label]) => (
             <option key={value} value={value}>
               {label}

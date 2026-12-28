@@ -124,7 +124,8 @@ def build_pgn(
         headers["Section"] = section
 
     for key, value in headers.items():
-        game.headers[key] = value
+        # A quotation mark would end the value too early. The app writes its own PGNs the same way.
+        game.headers[key] = value.replace('"', "'").replace("\\", "'")
 
     board = chess.Board()
     for san in moves:

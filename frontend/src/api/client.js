@@ -97,12 +97,12 @@ const serverApi = {
   getGame: (id) => request(`/api/v1/games/${id}`),
   createGame: (body) => request('/api/v1/games', { method: 'POST', body: JSON.stringify(body) }),
   /**
-   * Sent again with the same id, for example because the answer got lost, it is still one game. With
-   * `unsavedOnly`, this fails if the game was saved or discarded on another device.
+   * Sent again with the same id, for example because the answer got lost, it is still one game. This fails if the
+   * archive has another version than the PGN that it `replaces`, and with `unsavedOnly` also if the game was discarded.
    */
-  archiveGame: (id, sheet, { photo, unsavedOnly }) => {
+  archiveGame: (id, sheet, { photo, unsavedOnly, replaces }) => {
     const form = new FormData()
-    form.append('game', JSON.stringify(sheet))
+    form.append('game', JSON.stringify({ ...sheet, replaces }))
     if (photo) form.append('photo', photo, 'scoresheet.jpg')
     const path = `/api/v1/games/${id}${unsavedOnly ? '?unsaved_only=true' : ''}`
     return request(path, { method: 'PUT', body: form, timeout: 3 * MINUTE })

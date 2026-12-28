@@ -4,7 +4,7 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
-from sqlalchemy import delete, exists, or_, select, update
+from sqlalchemy import and_, delete, exists, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, selectinload
@@ -369,10 +369,10 @@ class ReviewService:
         *,
         unsaved_only: bool = False,
     ) -> bool:
-        """Put a checked game in the archive in one step. If it is there already, this replaces it.
+        """Put a checked game in the archive in one step. `photo` is the picture with its type and file name.
 
-        `photo` is the picture with its type and file name, if the server does not have it yet. With
-        `unsaved_only`, only a game that is still waiting for review is saved. Otherwise this returns False.
+        Returns False if something else has happened to the game in the meantime: it is in the archive in another
+        version than the one that this `replaces`, or, with `unsaved_only`, it is not waiting for review any more.
         """
         if not validate_move_sequence(checked.moves).legal:
             raise ValueError("Cannot save a game with an illegal move")
@@ -385,10 +385,26 @@ class ReviewService:
                 await self.db.flush()
             except IntegrityError:
                 await self.db.rollback()  # another tab saves the same game at this moment
-        if unsaved_only and game.status == GameStatus.VERIFIED:
-            return False
 
         players, event = {game.white_player, game.black_player} - {None}, game.event
+        pgn = build_pgn(
+            white=checked.white_name or "?",
+            black=checked.black_name or "?",
+            moves=checked.moves,
+            result=checked.result,
+            event=checked.event_name,
+            site=event.location if event and checked.event_name else None,
+            date=checked.date.isoformat().replace("-", ".") if checked.date else None,
+            round_num=checked.round,
+            board_num=checked.board,
+            section=checked.section,
+        )
+        if game.status == GameStatus.VERIFIED:
+            if game.pgn == pgn:
+                return True  # it was sent twice
+            if unsaved_only or game.pgn != checked.replaces:
+                return False
+
         game.white_player = _player(game.white_player, checked.white_name)
         game.black_player = _player(game.black_player, checked.black_name)
         game.event = _event(event, checked.event_name, checked.section)
@@ -397,23 +413,12 @@ class ReviewService:
             GameMove(ply=ply, san=san, confidence=1.0, source=MoveSource.MANUAL)
             for ply, san in enumerate(checked.moves, start=1)
         ]
-        game.pgn = build_pgn(
-            white=checked.white_name or "?",
-            black=checked.black_name or "?",
-            moves=checked.moves,
-            result=checked.result,
-            event=checked.event_name,
-            site=game.event.location if game.event else None,
-            date=checked.date.isoformat().replace("-", ".") if checked.date else None,
-            round_num=checked.round,
-            board_num=checked.board,
-            section=checked.section,
-        )
+        game.pgn = pgn
         game.status = GameStatus.VERIFIED
         await self.db.flush()
         await self._delete_players_without_games(players - {game.white_player, game.black_player})
         if event and event is not game.event:
-            await self._delete_tournament_without_games(event.name)
+            await self._delete_event_without_games(event)
 
         replaced = list(game.uploads) if photo else []
         for upload in replaced:
@@ -441,33 +446,39 @@ class ReviewService:
             return False
 
         uploads = list(game.uploads)
-        players = {game.white_player, game.black_player} - {None}
-        tournament = game.event.name if game.event else None
+        players, event = {game.white_player, game.black_player} - {None}, game.event
         for upload in uploads:
             await self.db.delete(upload)
         await self.db.delete(game)
         await self.db.flush()
         await self._delete_players_without_games(players)
-        if tournament:
-            await self._delete_tournament_without_games(tournament)
+        if event:
+            await self._delete_event_without_games(event)
         await self.db.commit()
         _remove_photos(uploads)  # last, so that no photo is gone while its game is still there
         return True
 
     async def _delete_players_without_games(self, players: set[Player]) -> None:
-        for player in players:
-            others = select(Game.id).where(or_(Game.white_player_id == player.id, Game.black_player_id == player.id))
-            has_id = player.uscf_id or player.fide_id
-            if not has_id and (await self.db.execute(others.limit(1))).first() is None:
-                await self.db.delete(player)
+        """A player with a federation ID stays."""
+        ids = [player.id for player in players if not (player.uscf_id or player.fide_id)]
+        # When the last two games of a player go at once, the second one waits here until the first one is gone.
+        await self.db.execute(select(Player.id).where(Player.id.in_(ids)).order_by(Player.id).with_for_update())
+        has_games = exists().where(or_(Game.white_player_id == Player.id, Game.black_player_id == Player.id))
+        await self.db.execute(delete(Player).where(Player.id.in_(ids), ~has_games))
 
-    async def _delete_tournament_without_games(self, name: str) -> None:
-        """Saving gives every game an event of its own, so a tournament is all events of one name."""
-        # When its last two games are deleted at once, the second one waits here until the first one is gone.
+    async def _delete_event_without_games(self, event: Event) -> None:
+        """Its whole tournament goes too if no game is left there.
+
+        Saving gives every game an event of its own, so a tournament is all events of one name.
+        """
+        name = event.name
+        # As above, the second one of two games waits here.
         await self.db.execute(select(Event.id).where(Event.name == name).order_by(Event.id).with_for_update())
         its_events = aliased(Event)
         has_games = exists().where(Game.event_id == its_events.id, its_events.name == name)
-        await self.db.execute(delete(Event).where(Event.name == name, ~has_games))
+        in_use = exists().where(Game.event_id == event.id)
+        gone = or_(~has_games, and_(Event.id == event.id, ~in_use))
+        await self.db.execute(delete(Event).where(Event.name == name, gone))
 
     async def get_pgn_export(self, game_id: uuid.UUID) -> tuple[str, str]:
         """Return PGN text and a suggested download filename for a verified game."""
@@ -526,12 +537,9 @@ def _player(current: Player | None, name: str | None) -> Player | None:
 
 
 def _event(current: Event | None, name: str | None, section: str | None) -> Event | None:
-    if not name:
-        return None
-    if current is None or current.name != name:
-        current = Event(name=name, location=current.location if current else None)
-    current.section = section
-    return current
+    if current and (current.name, current.section) == (name, section):
+        return current
+    return Event(name=name, section=section, location=current.location if current else None) if name else None
 
 
 def _extension_for_mime(mime_type: str) -> str:

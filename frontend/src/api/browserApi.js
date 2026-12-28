@@ -11,7 +11,7 @@ import { BLANK_SHEET, gameToPgn } from '../utils/chessMoves'
 import { emptiedBy } from '../utils/games'
 import { madeAt, newId } from '../utils/ids'
 import { tellOtherTabs } from '../utils/otherTabs'
-import { changedElsewhere } from '../utils/saveGame'
+import { changedElsewhere, learn, versionOf } from '../utils/saveGame'
 
 const DAY = 24 * 60 * 60 * 1000
 const CODE_KEY = 'pigeon_scan_code'
@@ -79,12 +79,10 @@ async function atOnce(steps, mode = 'readwrite') {
 
 const all = (store) => atOnce((ask) => ask(store, (s) => s.getAll()), 'readonly')
 
-/** Games from earlier versions of Pigeon have no `version` yet. */
-const complete = (game) => game && { version: 'first', ...game }
-const findGame = async (ask, id) => complete(await ask('games', (s) => s.get(id)))
+const findGame = (ask, id) => ask('games', (s) => s.get(id))
 
-/** Whether a game still waits in Review as a tab knows it. `versions` are all that the tab has seen or made. */
-const isUpToDate = (game, versions) => game?.status === 'needs_review' && versions.includes(game.version)
+/** Whether a game still waits in Review, in a version that a tab has seen or made. For `known`, see saveGame.js. */
+const isUpToDate = (game, known) => game?.status === 'needs_review' && known.versions.includes(versionOf(game.draft))
 
 // Photos are kept as plain bytes: Safari cannot store a Blob in private browsing.
 const asPhoto = (bytes) => new Blob([bytes], { type: 'image/jpeg' })
@@ -108,16 +106,8 @@ async function readWithClaude(photo, onProgress) {
 
 const newest = (a, b) => b.created_at.localeCompare(a.created_at)
 
-/** A game that waits in Review. Its `draft` is what the review screen shows, and every correction gives it a new `version`. */
-const blankGame = (fields) => ({
-  id: newId(),
-  status: 'needs_review',
-  created_at: new Date().toISOString(),
-  result: '*',
-  pgn: null,
-  version: newId(),
-  ...fields,
-})
+/** A game that waits in Review. Its `draft` is what the review screen shows. */
+const blankGame = (fields) => ({ id: newId(), status: 'needs_review', created_at: new Date().toISOString(), result: '*', pgn: null, ...fields })
 const blankEvent = (name) => ({ id: newId(), name, created_at: new Date().toISOString() })
 
 /** Its photo goes too, and its tournament if no other game is in there. */
@@ -148,7 +138,7 @@ export const browserApi = {
   },
 
   async listGames({ game_status: status } = {}) {
-    return (await all('games')).filter((g) => !status || g.status === status).map(complete).sort(newest)
+    return (await all('games')).filter((g) => !status || g.status === status).sort(newest)
   },
   getGame: (id) => atOnce((ask) => findGame(ask, id), 'readonly'),
   /** Another tab may have stored the same one just before. Then that one stays. */
@@ -159,11 +149,13 @@ export const browserApi = {
       if (!known) await ask('games', (s) => s.put(game))
       return known ?? game
     }),
-  /** With `versions`, a game that another tab has corrected in the meantime stays. */
-  deleteGame: (id, versions) =>
+  /** With what a tab has `known`, a game stays if another tab has corrected or sent it since. @returns whether it is gone */
+  deleteGame: (id, known) =>
     atOnce(async (ask) => {
       const game = await findGame(ask, id)
-      if (game && (!versions || versions.includes(game.version))) await erase(game, ask)
+      if (known && game && !(isUpToDate(game, known) && learn(known, game) === known)) return false
+      if (game) await erase(game, ask)
+      return true
     }),
   /** For a game that is still being checked. If another tab has saved it, it stays there, and this says true. */
   discardGame: (id) =>
@@ -204,36 +196,38 @@ export const browserApi = {
       return [found, found?.photo_id && (await ask('photos', (s) => s.get(found.photo_id)))]
     }, 'readonly')
     if (!game) throw new Error('This game is not here any more.')
-    const { draft, version, remote, sent, photo_url: url } = game
+    const { draft, remote, sent, photo_url: url } = game
     const file = photo ? asPhoto(photo.bytes) : null
-    return { game_id: id, draft, version, remote, sent, file, scoresheet_url: file ? URL.createObjectURL(file) : url }
+    return { game_id: id, draft, remote, sent, file, scoresheet_url: file ? URL.createObjectURL(file) : url }
   },
   /** Keeps unfinished corrections, because phones often reload a page after switching apps. */
-  saveDraft: (id, draft, version) =>
+  saveDraft: (id, draft, known) =>
     atOnce(async (ask) => {
       const game = await findGame(ask, id)
-      if (game?.status === 'needs_review') await ask('games', (s) => s.put({ ...game, draft, version }))
+      if (!isUpToDate(game, known)) throw changedElsewhere()
+      await ask('games', (s) => s.put({ ...game, draft }))
     }),
-  /** Notes that a game is on its way to the server. False if it is not `versions` any more, but what another tab made of it. */
-  markSent: (id, versions, sent = true) =>
+  /** Notes what is on its way to the server. @returns all that was sent so far, or nothing if another tab has changed the game */
+  noteSent: (id, known) =>
     atOnce(async (ask) => {
       const game = await findGame(ask, id)
-      if (!isUpToDate(game, versions)) return false
+      if (!isUpToDate(game, known)) return null
+      const sent = [...new Set([...(game.sent ?? []), ...known.sent])]
       await ask('games', (s) => s.put({ ...game, sent }))
-      return true
+      return sent
     }),
 
   /** In one step, so that a tab closed in the middle of it leaves no half saved game. */
-  async archiveGame(id, { moves, event_name: name, white_name: white, black_name: black, ...sheet }, versions) {
+  async archiveGame(id, { moves, event_name: name, white_name: white, black_name: black, ...sheet }, known) {
     const chess = new Chess()
     moves.forEach((san) => chess.move(san)) // throws if a move is not legal
     const played = chess.history().map((san) => ({ san }))
     await atOnce(async (ask) => {
       const game = await findGame(ask, id)
-      if (versions && !isUpToDate(game, versions)) throw changedElsewhere()
-      const known = (await ask('events', (s) => s.getAll())).find((e) => e.name.toLowerCase() === name?.toLowerCase())
-      const event = known ?? (name ? blankEvent(name) : null)
-      if (event && !known) await ask('events', (s) => s.put(event))
+      if (known && !isUpToDate(game, known)) throw changedElsewhere()
+      const same = (await ask('events', (s) => s.getAll())).find((e) => e.name.toLowerCase() === name?.toLowerCase())
+      const event = same ?? (name ? blankEvent(name) : null)
+      if (event && !same) await ask('events', (s) => s.put(event))
       const saved = {
         ...(game ?? blankGame({ id })), // there is none if it could not be stored before
         ...sheet,
