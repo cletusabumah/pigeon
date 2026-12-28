@@ -1,4 +1,6 @@
+import datetime as dt
 from datetime import date, datetime
+from typing import Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -82,6 +84,10 @@ class ProcessUploadResponse(UploadResponse):
     lines: list[str] = Field(default_factory=list)
 
 
+class ScanResponse(BaseModel):
+    game_id: UUID
+
+
 class FieldWithConfidence(BaseModel):
     value: str | None
     confidence: float | None = None
@@ -137,6 +143,22 @@ class ReviewUpdateRequest(BaseModel):
     board: int | None = None
     section: str | None = None
     round: int | None = None
+
+
+class CheckedGame(BaseModel):
+    """A game as the app saves it. What is not known is left out, and is empty in the archive too."""
+
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    moves: list[str]
+    result: Literal["1-0", "0-1", "1/2-1/2", "*"] = "*"
+    white_name: str | None = Field(None, max_length=255)
+    black_name: str | None = Field(None, max_length=255)
+    event_name: str | None = Field(None, max_length=255)
+    section: str | None = Field(None, max_length=100)
+    round: int | None = Field(None, ge=0, lt=2**31)
+    board: int | None = Field(None, ge=0, lt=2**31)
+    date: dt.date | None = None
 
 
 class MessageResponse(BaseModel):

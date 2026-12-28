@@ -96,6 +96,8 @@ def build_pgn(
     site: str | None = None,
     date: str | None = None,
     round_num: int | None = None,
+    board_num: int | None = None,
+    section: str | None = None,
 ) -> str:
     import chess
     import chess.pgn
@@ -116,6 +118,10 @@ def build_pgn(
         headers["Date"] = date
     if round_num is not None:
         headers["Round"] = str(round_num)
+    if board_num is not None:
+        headers["Board"] = str(board_num)
+    if section:
+        headers["Section"] = section
 
     for key, value in headers.items():
         game.headers[key] = value

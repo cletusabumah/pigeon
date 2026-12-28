@@ -1,15 +1,19 @@
 from datetime import date
+from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, Form, HTTPException, UploadFile, status
 from fastapi.responses import PlainTextResponse
+from pydantic import Json
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
+from app.api.v1.uploads import read_photo
 from app.database import get_db
 from app.models import Event, Game, GameStatus, Player
 from app.schemas import (
+    CheckedGame,
     EventCreate,
     EventResponse,
     GameCreate,
@@ -144,6 +148,31 @@ async def get_game(game_id: UUID, db: AsyncSession = Depends(get_db)):
     if game is None:
         raise HTTPException(status_code=404, detail="Game not found")
     return game
+
+
+@router.put("/games/{game_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def save_game(
+    game_id: UUID,
+    game: Annotated[Json[CheckedGame], Form()],
+    photo: UploadFile | None = None,
+    unsaved_only: bool = False,
+    db: AsyncSession = Depends(get_db),
+):
+    """Put a checked game in the archive, with its photo if the server does not have it yet.
+
+    Everything happens in one step, so a game cannot be half saved. The app chooses the id. So if an
+    answer gets lost, sending the game again saves the same one, and not a second one.
+
+    With `unsaved_only`, the game must still be waiting for review. If it was saved or discarded on
+    another device, nothing changes, and the answer is 409.
+    """
+    picture = (await read_photo(photo), photo.content_type, photo.filename) if photo else None
+    try:
+        saved = await ReviewService(db).save_game(game_id, game, picture, unsaved_only=unsaved_only)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if not saved:
+        raise HTTPException(status_code=409, detail="This game was saved or discarded somewhere else already.")
 
 
 @router.delete("/games/{game_id}", status_code=status.HTTP_204_NO_CONTENT)
