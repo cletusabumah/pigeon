@@ -96,6 +96,7 @@ export const browserApi = {
     await put('events', event)
     return event
   },
+  deleteEvent: (id) => remove('events', id),
 
   // A player is just a name here, so the name doubles as the id.
   async listPlayers() {
@@ -107,7 +108,7 @@ export const browserApi = {
     return (await all('games')).filter((g) => !status || g.status === status).sort(newest)
   },
   createGame: newGame,
-  async discardGame(id) {
+  async deleteGame(id) {
     const { photo_id: photo } = (await get('games', id)) ?? {}
     await remove('games', id)
     if (photo) await remove('photos', photo)

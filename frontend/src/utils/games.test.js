@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { describeGames, outcomeFor, sansOf, statsFor } from './games.js'
+import { describeGames, emptiedBy, outcomeFor, sansOf, statsFor } from './games.js'
 
 const pgn = (moves, date = '????.??.??') => `[Event "Club night"]\n[Date "${date}"]\n[Result "1-0"]\n\n${moves}`
 const game = (white, black, result, more) => ({ white, black, result, event: 'Club night', sans: ['e4', 'e5', 'Nf3'], ...more })
@@ -62,4 +62,13 @@ test('has no results for someone who is in no game', () => {
   assert.equal(stats.games, 0)
   assert.equal(stats.bestEvent, undefined)
   assert.deepEqual(stats.openings, { white: [], black: [] })
+})
+
+test('knows which tournament a deleted game leaves empty', () => {
+  const events = [{ id: 1, name: 'Club night' }, { id: 2, name: 'Club night' }, { id: 3, name: 'Mombasa Open' }]
+  const games = [{ id: 'a', event_id: 1 }, { id: 'b', event_id: 2 }, { id: 'c', event_id: 3 }, { id: 'd', event_id: null }]
+  assert.deepEqual(emptiedBy('c', { events, games }), [events[2]])
+  assert.deepEqual(emptiedBy('a', { events, games }), []) // b is in Club night as well
+  assert.deepEqual(emptiedBy('a', { events, games: games.slice(0, 1) }), events.slice(0, 2))
+  assert.deepEqual(emptiedBy('d', { events, games }), [])
 })

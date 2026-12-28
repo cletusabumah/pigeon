@@ -53,6 +53,8 @@ async function request(path, options = {}) {
     throw new Error(typeof detail === 'string' ? detail : JSON.stringify(detail))
   }
 
+  if (response.status === 204) return null // done, and nothing to say
+
   const contentType = response.headers.get('content-type') || ''
   if (contentType.includes('application/json')) {
     return response.json()
@@ -70,6 +72,7 @@ const serverApi = {
   listEvents: () => request('/api/v1/events'),
   createEvent: (body) => request('/api/v1/events', { method: 'POST', body: JSON.stringify(body) }),
   getEvent: (id) => request(`/api/v1/events/${id}`),
+  deleteEvent: (id) => request(`/api/v1/events/${id}`, { method: 'DELETE' }),
 
   listPlayers: () => request('/api/v1/players'),
 
@@ -87,6 +90,7 @@ const serverApi = {
   },
   getGame: (id) => request(`/api/v1/games/${id}`),
   createGame: (body) => request('/api/v1/games', { method: 'POST', body: JSON.stringify(body) }),
+  deleteGame: (id) => request(`/api/v1/games/${id}`, { method: 'DELETE' }),
   getReview: (id) => request(`/api/v1/games/${id}/review`),
   updateMoves: (id, body) =>
     request(`/api/v1/games/${id}/moves`, { method: 'PATCH', body: JSON.stringify(body) }),

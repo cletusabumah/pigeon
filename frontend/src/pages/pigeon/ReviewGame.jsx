@@ -231,7 +231,7 @@ export default function ReviewGame({ game }) {
       {asking && (
         <Confirm
           title="Discard this game?"
-          text={game.photo ? 'The photo and the moves are deleted here. You cannot get them back.' : 'The moves are deleted. You cannot get them back.'}
+          text={game.photo ? 'The photo and the moves are deleted. You cannot get them back.' : 'The moves are deleted. You cannot get them back.'}
           action="Discard"
           onConfirm={() => discardGame(game.id)}
           onClose={() => setAsking(false)}

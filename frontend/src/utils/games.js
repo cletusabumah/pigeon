@@ -41,6 +41,17 @@ export function describeGames({ events, games, players }) {
     .sort((a, b) => (b.date || b.savedAt).localeCompare(a.date || a.savedAt))
 }
 
+/**
+ * The tournament that would have no games left without this one, or nothing if it has others.
+ * A list, because the server can have several entries by the same name.
+ */
+export function emptiedBy(id, { events, games }) {
+  const nameOf = (game) => events.find((e) => e.id === game?.event_id)?.name
+  const name = nameOf(games.find((g) => g.id === id))
+  if (!name || games.some((g) => g.id !== id && nameOf(g) === name)) return []
+  return events.filter((e) => e.name === name)
+}
+
 /** A date as people write it where they live. Often only the year of a game is known. */
 export function showDate(date) {
   const [year, month, day] = date.split('-').map(Number)

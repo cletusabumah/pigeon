@@ -8,6 +8,7 @@ import { prepareImage } from '../scan/prepareImage'
 import { isWaiting, readAnyWayUp, readInTurn } from '../scan/queue'
 import { readHere } from '../scan/readHere'
 import { BLANK_SHEET, reviewToLocalGame } from '../utils/chessMoves'
+import { emptiedBy } from '../utils/games'
 import { saveGame } from '../utils/saveGame'
 
 const PROFILE_KEY = 'pigeon_profile'
@@ -45,7 +46,7 @@ export function PigeonProvider({ children }) {
   const [, screen, gameId] = useLocation().pathname.split('/')
   const tab = SCREENS.includes(screen) ? screen : 'home'
   const navigate = useNavigate()
-  const openTab = useCallback((id) => navigate(id === 'home' ? '/' : `/${id}`), [navigate])
+  const openTab = useCallback((id, options) => navigate(id === 'home' ? '/' : `/${id}`, options), [navigate])
   const [toast, setToast] = useState(null)
   const hideToast = useRef(null)
   const [provider, setProvider] = useState(PROVIDER) // how photos are read
@@ -176,6 +177,22 @@ export function PigeonProvider({ children }) {
     }
   }, [tab, backendOnline, loadArchive])
 
+  /** Deletes a saved game for good. Its tournament goes with it if no other game is in there. */
+  const deleteGame = useCallback(
+    async (id) => {
+      const emptied = emptiedBy(id, archive).map((e) => e.id)
+      await api.deleteGame(id)
+      setArchive((prev) => ({ ...prev, games: prev.games.filter((g) => g.id !== id) }))
+      // If this fails, the tournament only stays in the list without games.
+      const gone = await Promise.allSettled(emptied.map((event) => api.deleteEvent(event)))
+      if (emptied.length && gone.every((g) => g.status === 'fulfilled')) {
+        setArchive((prev) => ({ ...prev, events: prev.events.filter((e) => !emptied.includes(e.id)) }))
+        setActiveEvent(null)
+      }
+    },
+    [archive]
+  )
+
   const patchPending = useCallback((id, patch) => {
     changePhotos((prev) => prev.map((p) => (p.id === id ? { ...p, ...patch } : p)))
   }, [changePhotos])
@@ -233,7 +250,8 @@ export function PigeonProvider({ children }) {
     (id) => {
       const game = gamesNow.current.find((g) => g.id === id)
       if (!game) return // saved in the meantime
-      if (game.draftId) browserApi.discardGame(game.draftId).catch((err) => showToast(err.message))
+      const stored = [game.draftId && browserApi.deleteGame(game.draftId), !ON_PAGES && game.backendGameId && api.deleteGame(game.backendGameId)]
+      Promise.all(stored).catch((err) => showToast(err.message))
       setReviewGames((prev) => prev.filter((g) => g.id !== id))
     },
     [showToast]
@@ -344,7 +362,7 @@ export function PigeonProvider({ children }) {
         if (done.backendGameId) seenGames.current.add(done.backendGameId)
         updateReviewGame(g.id, done)
       })
-      if (g.draftId && !ON_PAGES) await browserApi.discardGame(g.draftId)
+      if (g.draftId && !ON_PAGES) await browserApi.deleteGame(g.draftId)
       setReviewGames((prev) => prev.filter((other) => other.id !== g.id))
       setArchive(NOT_LOADED)
       const corrected = g.moves.filter((m) => m.corrected).length
@@ -402,6 +420,7 @@ export function PigeonProvider({ children }) {
       pollReviewQueue,
       archive,
       loadArchive,
+      deleteGame,
       activeEvent,
       setActiveEvent,
     }),
@@ -434,6 +453,7 @@ export function PigeonProvider({ children }) {
       pollReviewQueue,
       archive,
       loadArchive,
+      deleteGame,
       activeEvent,
     ]
   )

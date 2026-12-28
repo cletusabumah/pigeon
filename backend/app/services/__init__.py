@@ -3,7 +3,7 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -320,6 +320,31 @@ class ReviewService:
         game.status = GameStatus.VERIFIED
         await self.db.commit()
         return await self.get_game_for_review(game_id)
+
+    async def delete_game(self, game_id: uuid.UUID) -> None:
+        """Delete a game for good: its moves, the photos of its scoresheet and the names of its players.
+
+        A player stays if another game has them, or if they have a federation ID.
+        """
+        game = await self._load_game(game_id)
+        if game is None:
+            raise ValueError(f"Game {game_id} not found")
+
+        photos = [Path(upload.storage_path) for upload in game.uploads]
+        players = {game.white_player, game.black_player} - {None}
+        for upload in game.uploads:
+            await self.db.delete(upload)
+        await self.db.delete(game)
+        await self.db.flush()
+        for player in players:
+            others = select(Game.id).where(or_(Game.white_player_id == player.id, Game.black_player_id == player.id))
+            has_id = player.uscf_id or player.fide_id
+            if not has_id and (await self.db.execute(others.limit(1))).first() is None:
+                await self.db.delete(player)
+        await self.db.commit()
+        # Last, so that no photo is gone while its game is still there.
+        for photo in photos:
+            photo.unlink(missing_ok=True)
 
     async def get_pgn_export(self, game_id: uuid.UUID) -> tuple[str, str]:
         """Return PGN text and a suggested download filename for a verified game."""
