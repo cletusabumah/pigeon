@@ -4,7 +4,7 @@ import { legalMoves, squareName, startPosition } from './board.js'
 import { CLASSES, inkCost, LETTERS, packInk, readText, textCost } from './ink.js'
 import { drawInk } from './testing.js'
 
-test('reads the likeliest text', () => {
+test('reads the most likely text', () => {
   assert.equal(readText(drawInk('Nf3')), 'Nf3')
   assert.equal(readText(drawInk('[bh]3')), 'b3')
   assert.equal(readText(drawInk('')), '')

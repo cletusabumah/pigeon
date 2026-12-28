@@ -238,7 +238,7 @@ Photograph a scoresheet and get the game back, on GitHub Pages, without a server
 1. **Started from a ready-made model.** PaddleOCR's smallest text reader is free to use and knows about 6,900 characters. I cut it down to the 26 signs in chess notation, which leaves a file of 2 MB. Before any training it read 22% of the boxes on real sheets.
 2. **Drew practice boxes.** I made 125,000 of them out of handwritten letters from the EMNIST collection and 74 handwriting fonts, with printed lines, ink from the rows above and below, blur and shadows. The squares are random, so that it learns letters and not openings.
 3. **Added 454 photos of handwritten sheets.** 206 are tournament sheets from the HCS collection (13,700 moves). The other 248 are games that people copied by hand onto a German form, from the HSCS collection (13,900 moves). The app's own code cuts the tournament sheets into boxes, so the reader practises on exactly what it will see later. Every time a box comes up it looks a little different: tilted, stretched, paler, or written with a thicker pen.
-4. **Taught the chess check what people play.** A second, tiny network learned from 900,000 moves of online games which moves are likely. Where the ink fits two moves, the likelier one wins.
+4. **Taught the chess check what people play.** A second, tiny network learned from 900,000 moves of online games which moves are likely. Where the ink fits two moves, the more likely one wins.
 5. **Tested on sheets it had never seen**, and then trained once more on all the photos for the version in the app.
 
 | Trained on | Tested on | Read letter for letter | Right after the chess check | Corrections per sheet |
