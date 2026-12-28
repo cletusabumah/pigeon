@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { browserApi } from '../api/browserApi'
 import { api } from '../api/client'
 import { ON_PAGES, PROVIDER } from '../config'
@@ -25,6 +26,8 @@ const newId = () => Math.random().toString(36).slice(2)
 /** Whether this browser lets us store games. Without that, unfinished ones last until the page is closed. */
 const canStore = () => browserApi.health().then(() => true, () => false)
 const isOpen = (move) => move.status === 'problem' || move.status === 'pending'
+const SCREENS = ['home', 'scan', 'paste', 'review', 'archive', 'profile']
+const NOT_LOADED = { events: [], games: [], players: {}, loaded: false }
 
 const PigeonContext = createContext(null)
 
@@ -38,15 +41,20 @@ function loadProfile() {
 }
 
 export function PigeonProvider({ children }) {
-  const [tab, setTab] = useState('scan')
+  // Every screen has its own address, so that going back works as people expect.
+  const [, screen, gameId] = useLocation().pathname.split('/')
+  const tab = SCREENS.includes(screen) ? screen : 'home'
+  const navigate = useNavigate()
+  const openTab = useCallback((id) => navigate(id === 'home' ? '/' : `/${id}`), [navigate])
   const [toast, setToast] = useState(null)
+  const hideToast = useRef(null)
   const [provider, setProvider] = useState(PROVIDER) // how photos are read
   const [pendingImages, setPendingImages] = useState([])
   const [reviewGames, setReviewGames] = useState([])
   const [opening, setOpening] = useState(true) // until the games left from last time are here
   const [profile, setProfile] = useState(loadProfile)
   const [backendOnline, setBackendOnline] = useState(null)
-  const [archive, setArchive] = useState({ events: [], games: [], players: {} })
+  const [archive, setArchive] = useState(NOT_LOADED)
   const [activeEvent, setActiveEvent] = useState(null)
   const seenGames = useRef(new Set()) // opened, saved or discarded here, so not to be synced again
   const latestCheck = useRef(new Map()) // the most recent check of each game wins
@@ -64,7 +72,8 @@ export function PigeonProvider({ children }) {
 
   const showToast = useCallback((msg) => {
     setToast(msg)
-    setTimeout(() => setToast(null), 4000)
+    clearTimeout(hideToast.current)
+    hideToast.current = setTimeout(() => setToast(null), 5000)
   }, [])
 
   const checkBackend = useCallback(async () => {
@@ -119,7 +128,7 @@ export function PigeonProvider({ children }) {
       // This browser's games come first, because they know which ones on the server belong to them.
       await openFrom(browserApi)
       const added = ON_PAGES || !backendOnline ? 0 : await openFrom(api)
-      if (added) showToast(`${added} new scan${added === 1 ? '' : 's'} synced from backend`)
+      if (added) showToast(`${added} more ${added === 1 ? 'game' : 'games'} to review`)
     }
     // One at a time. A check that began while the backend was offline did not look there.
     const running = polling.current
@@ -153,14 +162,14 @@ export function PigeonProvider({ children }) {
       players.forEach((p) => {
         playerMap[p.id] = p
       })
-      setArchive({ events, games, players: playerMap })
+      setArchive({ events, games, players: playerMap, loaded: true })
     } catch (err) {
-      showToast(`Could not load archive: ${err.message}`)
+      showToast(`Could not load your games: ${err.message}`)
     }
   }, [backendOnline, showToast])
 
   useEffect(() => {
-    if ((tab === 'archive' || tab === 'dashboard') && backendOnline) {
+    if ((tab === 'archive' || tab === 'home') && backendOnline) {
       loadArchive()
     }
   }, [tab, backendOnline, loadArchive])
@@ -268,8 +277,8 @@ export function PigeonProvider({ children }) {
       }
     }
     const ids = pendingImages.filter(isWaiting).map((p) => p.id)
-    if (await readInTurn(ids, (id) => photosNow.current.find((p) => p.id === id), read)) setTab('review')
-  }, [pendingImages, patchPending, scan, discardGame])
+    if (await readInTurn(ids, (id) => photosNow.current.find((p) => p.id === id), read)) openTab('review')
+  }, [pendingImages, patchPending, scan, discardGame, openTab])
 
   const updateReviewGame = useCallback((id, patch) => {
     setReviewGames((prev) => prev.map((g) => (g.id === id ? { ...g, ...patch } : g)))
@@ -335,7 +344,7 @@ export function PigeonProvider({ children }) {
       })
       if (g.draftId && !ON_PAGES) await browserApi.discardGame(g.draftId)
       setReviewGames((prev) => prev.filter((other) => other.id !== g.id))
-      setArchive({ events: [], games: [], players: {} })
+      setArchive(NOT_LOADED)
       const corrected = g.moves.filter((m) => m.corrected).length
       const work = g.photo ? ` You corrected ${corrected} of ${g.moves.length} moves.` : ''
       showToast(`Saved to ${g.tournament || 'Unsorted'}.${work}`)
@@ -347,9 +356,9 @@ export function PigeonProvider({ children }) {
     async (game) => {
       if (await canStore()) await openForReview((await browserApi.createGame({ draft: game })).id, browserApi)
       else setReviewGames((prev) => [...prev, { id: newId(), ...game }])
-      setTab('review')
+      openTab('review')
     },
-    [openForReview]
+    [openForReview, openTab]
   )
 
   const saveProfile = useCallback(
@@ -364,7 +373,8 @@ export function PigeonProvider({ children }) {
   const value = useMemo(
     () => ({
       tab,
-      setTab,
+      gameId,
+      openTab,
       toast,
       showToast,
       pendingImages,
@@ -395,6 +405,8 @@ export function PigeonProvider({ children }) {
     }),
     [
       tab,
+      gameId,
+      openTab,
       toast,
       showToast,
       pendingImages,

@@ -1,46 +1,45 @@
-import { Chess } from 'chess.js'
+import { squaresOf } from '../utils/position'
+import { PIECES } from './pieces'
 
-const FILES = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']
-const PIECE_UNICODE = {
-  wK: '♔',
-  wQ: '♕',
-  wR: '♖',
-  wB: '♗',
-  wN: '♘',
-  wP: '♙',
-  bK: '♚',
-  bQ: '♛',
-  bR: '♜',
-  bB: '♝',
-  bN: '♞',
-  bP: '♟',
-}
+const NAMES = Array.from({ length: 64 }, (_, i) => 'abcdefgh'[i % 8] + (8 - Math.floor(i / 8)))
+const column = (square) => square.charCodeAt(0)
+const row = (square) => Number(square[1])
 
-export default function ChessBoard({ fen, orientation = 'white', highlightSquares = [] }) {
-  const board = new Chess(fen || undefined)
-  const squares = []
-
-  for (let rank = 0; rank < 8; rank += 1) {
-    for (let file = 0; file < 8; file += 1) {
-      const displayRank = orientation === 'white' ? 7 - rank : rank
-      const displayFile = orientation === 'white' ? file : 7 - file
-      const square = `${FILES[displayFile]}${displayRank + 1}`
-      const piece = board.get(square)
-      const isLight = (displayRank + displayFile) % 2 === 0
-      squares.push(
-        <div
-          key={square}
-          className={`sq ${isLight ? 'light' : 'dark'} ${highlightSquares.includes(square) ? 'highlight' : ''}`}
-        >
-          {piece ? PIECE_UNICODE[`${piece.color}${piece.type.toUpperCase()}`] : null}
-        </div>,
-      )
-    }
+/**
+ * A position. Without a `label` it is only decoration. `move` marks the squares of the last move. `slide` is where a piece should be seen
+ * coming from and going to, which is the other way round when someone steps back.
+ */
+export default function ChessBoard({ fen, label, flipped = false, mini = false, move, slide }) {
+  const board = squaresOf(fen).map((piece, i) => ({ name: NAMES[i], piece, light: (i + Math.floor(i / 8)) % 2 === 0 }))
+  if (flipped) board.reverse()
+  const side = flipped ? -1 : 1
+  const from = slide && {
+    '--from-x': `${side * (column(slide.from) - column(slide.to)) * 100}%`,
+    '--from-y': `${side * (row(slide.to) - row(slide.from)) * 100}%`,
   }
 
   return (
-    <div className="chess-board-wrap">
-      <div className="chess-board">{squares}</div>
+    <div className={`board${mini ? ' mini' : ''}`} {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}>
+      {board.map(({ name, piece, light }, i) => {
+        const marked = move && (name === move.from || name === move.to)
+        const slides = slide?.to === name
+        return (
+          <div key={name} className={`square ${light ? 'light' : 'dark'}${marked ? ' marked' : ''}`}>
+            {!mini && i % 8 === 0 && <span className="rank">{name[1]}</span>}
+            {!mini && i >= 56 && <span className="file">{name[0]}</span>}
+            {piece && (
+              <img
+                key={slides ? `${fen}/${slide.from}` : piece}
+                className={slides ? 'sliding' : undefined}
+                style={slides ? from : undefined}
+                src={PIECES[piece]}
+                alt=""
+                draggable="false"
+              />
+            )}
+          </div>
+        )
+      })}
     </div>
   )
 }

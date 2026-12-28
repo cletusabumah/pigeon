@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Chess } from 'chess.js'
+import Icon from './Icon'
 
 /** Without the parts that people leave out when they write or type a move. */
 const bare = (san) => san.trim().replace(/0/g, 'O').replace(/[x=+#]/g, '')
@@ -23,7 +24,7 @@ function explain(move) {
 function BoxOnSheet({ photo, box }) {
   const share = (n) => `${100 * n}%`
   return (
-    <div className="pigeon-box-on-sheet" style={{ aspectRatio: box.shape }}>
+    <div className="cutout" style={{ aspectRatio: box.shape }}>
       <img
         src={photo}
         alt="This move on the scoresheet"
@@ -64,17 +65,17 @@ export default function MoveEditor({ moves, ply, photo, onPick, onAdd, onRemove 
   }
 
   return (
-    <div className="pigeon-move-editor" ref={box}>
+    <div className="move-editor" ref={box}>
       {photo && move.box && <BoxOnSheet photo={photo} box={move.box} />}
       <p>{explain(move)}</p>
       <form onSubmit={submit}>
-        <div className="pigeon-chips">
+        <div className="chips">
           {choices.map((san) => (
-            <button key={san} type="button" onClick={() => onPick(san)}>
+            <button key={san} type="button" className="btn" onClick={() => onPick(san)}>
               {san}
             </button>
           ))}
-          {typed && !choices.length && <span>{legal.length ? 'Not possible in this position.' : 'Settle the moves above first.'}</span>}
+          {typed && !choices.length && <p className="dim">{legal.length ? 'Not possible in this position.' : 'Settle the moves above first.'}</p>}
         </div>
         <input
           type="text"
@@ -87,12 +88,12 @@ export default function MoveEditor({ moves, ply, photo, onPick, onAdd, onRemove 
           spellCheck={false}
         />
       </form>
-      <div className="pigeon-move-tools">
-        <button type="button" onClick={onAdd}>
-          Add a move before this
+      <div className="move-tools">
+        <button type="button" className="text-btn" onClick={onAdd}>
+          <Icon name="plus" size={16} /> Add a move before this
         </button>
-        <button type="button" onClick={onRemove}>
-          Remove this move
+        <button type="button" className="text-btn" onClick={onRemove}>
+          <Icon name="trash" size={16} /> Remove this move
         </button>
       </div>
     </div>

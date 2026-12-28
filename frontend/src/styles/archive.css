@@ -1,0 +1,309 @@
+/* Lists of games, and the archive with its tournaments */
+
+.games-head {
+  display: none;
+}
+
+.games li {
+  display: flex;
+  align-items: center;
+  border-top: 1px solid var(--line);
+}
+
+.game {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 4px 12px;
+  min-width: 0;
+  padding: 11px 16px;
+  text-align: left;
+}
+
+.with-download .game {
+  padding-right: 4px;
+}
+
+.game:focus-visible {
+  outline-offset: -3px;
+}
+
+.players {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.player {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  color: var(--text-soft);
+  line-height: 1.3;
+}
+
+.player > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.player.winner {
+  color: var(--text);
+  font-weight: 700;
+}
+
+/* The color that a player had */
+.pip {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 2px;
+  background: #fff;
+}
+
+.pip.black {
+  background: #57534f;
+}
+
+.result {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.points {
+  display: grid;
+  gap: 4px;
+  min-width: 18px;
+  color: var(--text-soft);
+  font-weight: 700;
+  line-height: 1.3;
+  text-align: center;
+}
+
+.outcome {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  color: #fff;
+}
+
+.outcome.won {
+  background: var(--green-button);
+}
+
+.outcome.drawn {
+  background: #75726f;
+}
+
+.outcome.lost {
+  background: var(--red-button);
+}
+
+.move-count {
+  display: none;
+}
+
+.event {
+  display: flex;
+  gap: 0 10px;
+  min-width: 0;
+  color: var(--text-dim);
+  font-size: 13px;
+  white-space: nowrap;
+}
+
+.event > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.date {
+  color: var(--text-dim);
+  font-size: 13px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.archive > div {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+
+.waiting {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 52px;
+  margin-bottom: 12px;
+  padding: 8px 16px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.waiting > span {
+  flex: 1;
+}
+
+.waiting .icon-review {
+  color: var(--yellow);
+}
+
+.tournaments {
+  order: -1;
+  overflow: visible;
+  min-width: 0;
+  background: none;
+}
+
+.tournaments .panel-head {
+  display: none;
+}
+
+.tournaments ul {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  margin: 0 -12px;
+  padding: 3px 12px;
+  scrollbar-width: none;
+}
+
+.tournaments li button {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text-soft);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.tournaments li button[aria-pressed='true'] {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.tournaments li button[aria-pressed='true'] .dim {
+  color: var(--text-soft);
+}
+
+.tournaments form {
+  margin-top: 10px;
+}
+
+@media (hover: hover) {
+  .game:hover {
+    background: rgb(255 255 255 / 0.04);
+  }
+}
+
+@media (min-width: 900px) {
+  .tournaments {
+    order: 0;
+    overflow: hidden;
+    background: var(--panel);
+  }
+
+  .tournaments .panel-head {
+    display: flex;
+  }
+
+  .tournaments ul {
+    flex-direction: column;
+    gap: 0;
+    margin: 0;
+    padding: 0 0 6px;
+  }
+
+  .tournaments li button {
+    justify-content: space-between;
+    width: 100%;
+    min-height: 44px;
+    padding: 0 16px;
+    border-radius: 0;
+    background: none;
+    text-align: left;
+    white-space: normal;
+  }
+
+  .tournaments li .new-tournament {
+    justify-content: flex-start;
+  }
+
+  .tournaments form {
+    margin: 0;
+    padding: 6px 16px 16px;
+  }
+}
+
+@media (min-width: 900px) and (hover: hover) {
+  .tournaments li button:hover {
+    background: rgb(255 255 255 / 0.04);
+  }
+}
+
+@media (min-width: 1100px) {
+  .games-head,
+  .game {
+    display: grid;
+    grid-template-columns: minmax(150px, 1.5fr) 62px 50px minmax(110px, 1fr) 100px;
+    gap: 14px;
+  }
+
+  .games-head {
+    padding: 8px 16px;
+    color: var(--text-dim);
+    font-size: 13px;
+  }
+
+  .games-head span:nth-child(2),
+  .games-head span:nth-child(3),
+  .move-count {
+    text-align: center;
+  }
+
+  .games-head span:last-child {
+    text-align: right;
+  }
+
+  .with-download .games-head {
+    padding-right: 48px;
+  }
+
+  .result {
+    justify-content: center;
+  }
+
+  .move-count {
+    display: block;
+    color: var(--text-soft);
+  }
+
+  .event {
+    display: block;
+    color: var(--text-soft);
+    font-size: 14px;
+  }
+
+  .event > span {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .date {
+    font-size: 14px;
+  }
+}

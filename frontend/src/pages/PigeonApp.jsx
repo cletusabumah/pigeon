@@ -1,61 +1,57 @@
-import { useAuth } from '../context/AuthContext'
+import { useEffect } from 'react'
+import Icon from '../components/Icon'
+import Logo from '../components/Logo'
 import { PigeonProvider, usePigeon } from '../context/PigeonContext'
-import ScanTab from './pigeon/ScanTab'
-import ReviewTab from './pigeon/ReviewTab'
 import ArchiveTab from './pigeon/ArchiveTab'
-import DashboardTab from './pigeon/DashboardTab'
+import HomeTab from './pigeon/HomeTab'
 import ProfileTab from './pigeon/ProfileTab'
+import ReviewTab from './pigeon/ReviewTab'
+import ScanTab from './pigeon/ScanTab'
 
-const TABS = [
-  ['scan', 'Scan / Paste'],
+const MENU = [
+  ['home', 'Home'],
+  ['scan', 'Scan'],
   ['review', 'Review'],
   ['archive', 'Archive'],
-  ['dashboard', 'Dashboard'],
   ['profile', 'Profile'],
 ]
+const SCREENS = { home: HomeTab, scan: ScanTab, paste: ScanTab, review: ReviewTab, archive: ArchiveTab, profile: ProfileTab }
 
-function PigeonShellInner() {
-  const { user } = useAuth()
-  const { tab, setTab, toast, reviewGames } = usePigeon()
+function Shell() {
+  const { tab, gameId, openTab, toast, reviewGames } = usePigeon()
+  const Screen = SCREENS[tab]
+  const inMenu = tab === 'paste' ? 'scan' : tab
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [inMenu, gameId])
+  useEffect(() => {
+    document.title = inMenu === 'home' ? 'Pigeon' : `${MENU.find(([id]) => id === inMenu)[1]} | Pigeon`
+  }, [inMenu])
 
   return (
-    <div className="pigeon-root">
-      <div className="pigeon-shell">
-        <header className="pigeon-header">
-          <div>
-            <div className="pigeon-title">
-              Pige<span>on</span>
-            </div>
-            <div className="pigeon-sub">Permanent digital record for over-the-board chess</div>
-          </div>
-          {user?.name && (
-            <div className="pigeon-header-actions mono" style={{ opacity: 0.65 }}>
-              {user.name}
-            </div>
-          )}
-        </header>
-
-        <nav className="pigeon-nav">
-          {TABS.map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              className={tab === id ? 'active' : ''}
-              onClick={() => setTab(id)}
-            >
-              {label}
-              {id === 'review' && reviewGames.length > 0 ? ` (${reviewGames.length})` : ''}
-            </button>
-          ))}
-        </nav>
-
-        {tab === 'scan' && <ScanTab />}
-        {tab === 'review' && <ReviewTab />}
-        {tab === 'archive' && <ArchiveTab />}
-        {tab === 'dashboard' && <DashboardTab />}
-        {tab === 'profile' && <ProfileTab />}
-
-        {toast && <div className="pigeon-toast">{toast}</div>}
+    <div className={`app${gameId ? ' in-game' : ''}`}>
+      <header className="brand">
+        <Logo />
+      </header>
+      <nav className="menu" aria-label="Main menu">
+        {MENU.map(([id, label]) => (
+          <button key={id} type="button" aria-current={id === inMenu ? 'page' : undefined} onClick={() => openTab(id)}>
+            <Icon name={id} size={26} />
+            <span>{label}</span>
+            {id === 'review' && reviewGames.length > 0 && (
+              <span className="badge">
+                {reviewGames.length}
+                <span className="sr-only"> waiting</span>
+              </span>
+            )}
+          </button>
+        ))}
+      </nav>
+      <main className="page">
+        <Screen />
+      </main>
+      <div className={`toast${toast ? ' shown' : ''}`} role="status">
+        {toast}
       </div>
     </div>
   )
@@ -64,7 +60,7 @@ function PigeonShellInner() {
 export default function PigeonApp() {
   return (
     <PigeonProvider>
-      <PigeonShellInner />
+      <Shell />
     </PigeonProvider>
   )
 }

@@ -1,0 +1,334 @@
+/* Checking a game: the photo or the board, what is left to do, and the moves */
+
+.game-switch {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  margin: 0 -12px 12px;
+  padding: 3px 12px;
+  scrollbar-width: none;
+}
+
+.game-switch button {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 9px;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 8px;
+  background: var(--panel);
+  color: var(--text-dim);
+  font: 700 14px/1.2 var(--headings);
+}
+
+.game-switch button[aria-pressed='true'] {
+  background: var(--raised);
+  color: var(--text);
+}
+
+.game-switch .icon {
+  color: var(--green);
+}
+
+.count {
+  min-width: 20px;
+  padding: 0 6px;
+  border-radius: 10px;
+  background: var(--yellow);
+  color: #262421;
+  font-size: 12px;
+  line-height: 20px;
+  text-align: center;
+}
+
+.count.bad {
+  background: var(--red-button);
+  color: #fff;
+}
+
+/* The photo and the next open move stay in view while scrolling through the moves. */
+.review-head {
+  position: sticky;
+  z-index: 5;
+  top: env(safe-area-inset-top);
+  margin: -6px -12px 0;
+  padding: 6px 12px 10px;
+  background: var(--page);
+}
+
+.viewer {
+  position: relative;
+}
+
+/* On a phone these are only two icons, next to the board and on top of the photo. */
+.viewer .switch {
+  position: absolute;
+  z-index: 2;
+  top: 8px;
+  right: 8px;
+  flex-direction: column;
+  background: var(--panel);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.5);
+}
+
+.viewer .switch button {
+  justify-content: center;
+  width: 38px;
+  min-height: 38px;
+  padding: 0;
+}
+
+.viewer .switch span {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
+}
+
+.viewer .board {
+  width: min(100%, 40vh);
+  margin: 0 auto;
+}
+
+.viewer .switch + .board {
+  width: min(100%, 38vh);
+}
+
+.photo {
+  position: relative;
+}
+
+.photo-frame {
+  overflow: auto;
+  scrollbar-width: thin;
+  max-height: 34vh;
+  border-radius: 6px;
+  background: #000;
+}
+
+.photo-sheet {
+  position: relative;
+}
+
+.photo-sheet.zoomed {
+  width: 240%;
+}
+
+.photo-sheet img {
+  width: 100%;
+}
+
+.photo-box {
+  position: absolute;
+  border-radius: 3px;
+  background: rgb(247 198 49 / 0.28);
+  box-shadow: 0 0 0 3px var(--yellow);
+}
+
+.photo-zoom {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  background: var(--panel);
+  box-shadow: 0 2px 10px rgb(0 0 0 / 0.5);
+  color: var(--text);
+}
+
+.checks {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 54px;
+  margin-top: 8px;
+  padding: 5px 6px 5px 14px;
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.checks strong {
+  flex: 1;
+  font: 700 14px/1.25 var(--headings);
+}
+
+.checks.bad > .icon,
+.move.problem .icon {
+  color: var(--red);
+}
+
+.checks.warn > .icon,
+.move.fixed .icon,
+.move.unsure .icon {
+  color: var(--yellow);
+}
+
+.move .icon-check {
+  color: var(--green);
+}
+
+.move.problem {
+  color: var(--red);
+}
+
+.move.pending {
+  color: var(--text-dim);
+}
+
+.review-moves {
+  position: relative;
+  scrollbar-width: thin;
+}
+
+.move-editor {
+  display: grid;
+  grid-column: 1 / -1;
+  gap: 12px;
+  padding: 14px;
+  border: solid var(--line);
+  border-width: 1px 0;
+  background: #2f2c29;
+  scroll-margin: calc(34vh + 122px + env(safe-area-inset-top)) 0 calc(var(--menu) + 12px);
+}
+
+.cutout {
+  position: relative;
+  overflow: hidden;
+  width: min(100%, 240px);
+  border-radius: 4px;
+}
+
+.cutout img {
+  position: absolute;
+  max-width: none;
+}
+
+.move-editor form {
+  display: grid;
+  gap: 12px;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.chips:empty {
+  display: none;
+}
+
+.chips .btn {
+  min-width: 60px;
+  background: #4a4744;
+  font-family: var(--reading);
+}
+
+.move-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 20px;
+}
+
+.add-move {
+  grid-column: 1 / -1;
+  min-height: 48px;
+  padding-left: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.review-actions {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 10px;
+  padding: 14px;
+  background: var(--sunken);
+}
+
+.review-actions .btn:not(.green) {
+  min-height: 56px;
+}
+
+/* A phone held sideways */
+@media (max-height: 480px) {
+  .viewer .switch {
+    flex-direction: row;
+  }
+}
+
+@media (min-width: 900px) {
+  /* On the left the photo, on the right what is left to do and the moves */
+  .review {
+    display: grid;
+    grid-template: auto 1fr / minmax(0, 1fr) minmax(360px, 400px);
+    gap: 12px 20px;
+  }
+
+  .review-head {
+    display: contents;
+  }
+
+  .viewer {
+    position: sticky;
+    top: 20px;
+    grid-row: 1 / 3;
+    align-self: start;
+  }
+
+  .viewer .board,
+  .viewer .switch + .board {
+    width: min(100%, calc(100vh - 140px));
+  }
+
+  .viewer .switch {
+    position: static;
+    flex-direction: row;
+    margin-bottom: 10px;
+    background: var(--sunken);
+    box-shadow: none;
+  }
+
+  .viewer .switch button {
+    width: auto;
+    min-height: 32px;
+    padding: 0 12px;
+  }
+
+  .viewer .switch span {
+    position: static;
+    width: auto;
+    height: auto;
+    clip-path: none;
+  }
+
+  .game-switch ~ .review {
+    --above: 226px;
+  }
+
+  .photo-frame {
+    max-height: calc(100vh - var(--above, 170px));
+  }
+
+  .checks {
+    grid-column: 2;
+    margin: 0;
+  }
+
+  .review-panel {
+    grid-column: 2;
+    align-self: start;
+  }
+
+  .review-moves {
+    overflow-y: auto;
+    max-height: max(300px, calc(100vh - var(--above, 170px) - 160px));
+  }
+
+  .move-editor {
+    scroll-margin: 48px 0 12px;
+  }
+
+  .cutout {
+    width: min(100%, 300px);
+  }
+}

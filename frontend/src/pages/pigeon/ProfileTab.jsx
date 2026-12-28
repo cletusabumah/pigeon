@@ -1,140 +1,133 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import Icon from '../../components/Icon'
 import ScanCodeField from '../../components/ScanCodeField'
 import { ON_PAGES, USES_SCAN_SERVICE } from '../../config'
 import { useAuth } from '../../context/AuthContext'
 import { usePigeon } from '../../context/PigeonContext'
 
-export default function ProfileTab() {
-  const { user, logout } = useAuth()
-  const navigate = useNavigate()
-  const { profile, saveProfile, backendOnline, checkBackend } = usePigeon()
+function PlayerForm() {
+  const { profile, saveProfile } = usePigeon()
   const [draft, setDraft] = useState(profile)
+  const changed = Object.keys(draft).some((key) => draft[key] !== profile[key])
+  const field = (key, label, options) => (
+    <label className="field">
+      <span>{label}</span>
+      <input type="text" value={draft[key]} onChange={(e) => setDraft({ ...draft, [key]: e.target.value })} {...options} />
+    </label>
+  )
+  const rating = { inputMode: 'numeric' }
 
-  const statusColor =
-    backendOnline === true ? 'var(--board-green)' : backendOnline === false ? 'var(--flag-red)' : 'var(--brass)'
-  const statusText =
-    backendOnline === true ? 'online' : backendOnline === false ? 'unreachable' : 'checking…'
-
-  function updateField(key, value) {
-    setDraft((prev) => ({ ...prev, [key]: value }))
-  }
-
-  const connection = ON_PAGES ? (
-    USES_SCAN_SERVICE && (
-      <div className="pigeon-card" data-label="Scanning">
-        <ScanCodeField />
+  return (
+    <form
+      className="panel"
+      onSubmit={(e) => {
+        e.preventDefault()
+        saveProfile(draft)
+      }}
+    >
+      <div className="panel-head">
+        <h2>Player</h2>
       </div>
-    )
-  ) : (
-    <>
-      <div className="pigeon-card" data-label="Backend Connection">
-        <p style={{ fontSize: 12, opacity: 0.7, marginBottom: 10 }}>
-          Connected to the Pigeon FastAPI backend via Vite proxy. Validation and archive sync run server-side.
-        </p>
-        <div className="pigeon-field-row">
-          <div>
-            <label>API</label>
-            <input type="text" value="/api/v1 (proxied → localhost:8000)" readOnly />
-          </div>
-          <div>
-            <label>Status</label>
-            <div className="mono" style={{ padding: '8px 0', color: statusColor }}>
-              ● {statusText}
-            </div>
-          </div>
+      <div className="panel-body player-form">
+        <div className="whole-row">
+          {field('name', 'Name', { autoComplete: 'name' })}
+          <p className="dim">Write it the way it is on your scoresheets. Pigeon looks for it as White or Black to work out your results.</p>
         </div>
-        <button type="button" className="primary" onClick={checkBackend}>
-          Check connection
+        {field('fide_id', 'FIDE ID', rating)}
+        {field('fide_rating', 'FIDE rating', rating)}
+        {field('chesscom', 'Chess.com username', { autoCapitalize: 'none' })}
+        {field('chesscom_rating', 'Chess.com rating', rating)}
+        {field('lichess', 'Lichess username', { autoCapitalize: 'none' })}
+        {field('lichess_rating', 'Lichess rating', rating)}
+        <button type="submit" className="btn green whole-row" disabled={!changed}>
+          Save profile
         </button>
       </div>
+    </form>
+  )
+}
 
-      <div className="pigeon-card" data-label="Account">
-        <div className="pigeon-field-row">
-          <div>
-            <label>Signed in as</label>
-            <input type="text" value={user?.email || ''} readOnly />
-          </div>
-          <div>
-            <label>Display name</label>
-            <input type="text" value={user?.name || ''} readOnly />
-          </div>
+function Account() {
+  const { user, logout } = useAuth()
+  const navigate = useNavigate()
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h2>Account</h2>
+      </div>
+      <div className="panel-body account">
+        <span className="avatar" aria-hidden="true">
+          {(user?.name || user?.email || '?')[0].toUpperCase()}
+        </span>
+        <div>
+          <strong>{user?.name}</strong>
+          <p className="dim">{user?.email}</p>
         </div>
         <button
           type="button"
-          className="ghost"
+          className="btn"
           onClick={() => {
             logout()
             navigate('/login')
           }}
         >
-          Sign out
+          <Icon name="signOut" /> Sign out
         </button>
       </div>
-    </>
+    </section>
   )
+}
 
+function Connection() {
+  const { backendOnline, checkBackend } = usePigeon()
+  const [kind, text] = {
+    true: ['good', 'Connected'],
+    false: ['bad', 'The server cannot be reached'],
+    null: ['', 'Checking…'],
+  }[backendOnline]
+  return (
+    <section className="panel">
+      <div className="panel-head">
+        <h2>Pigeon server</h2>
+        <button type="button" className="text-btn" onClick={checkBackend}>
+          <Icon name="turn" size={16} /> Check again
+        </button>
+      </div>
+      <div className="panel-body">
+        <p className={`note ${kind}`} role="status">
+          {backendOnline === null ? <span className="spinner" /> : <Icon name={backendOnline ? 'check' : 'alert'} size={18} />}
+          {text}
+        </p>
+        <p className="dim">It checks your games and keeps them for all your devices.</p>
+      </div>
+    </section>
+  )
+}
+
+export default function ProfileTab() {
   return (
     <>
-      {connection}
-
-      <div className="pigeon-card" data-label="Player Profile">
-        <div className="pigeon-field-row">
-          <div>
-            <label>Name (exactly as written on your scoresheets)</label>
-            <input type="text" value={draft.name} onChange={(e) => updateField('name', e.target.value)} />
-          </div>
-          <div>
-            <label>FIDE ID</label>
-            <input type="text" value={draft.fide_id} onChange={(e) => updateField('fide_id', e.target.value)} />
-          </div>
+      <h1 className="page-title">
+        <Icon name="profile" size={30} /> Profile
+      </h1>
+      <div className="columns profile">
+        <div className="side">
+          <PlayerForm />
+          <p className="credits">
+            <a href={`${import.meta.env.BASE_URL}third-party.txt`}>Open-source work that Pigeon uses</a>
+          </p>
         </div>
-        <div className="pigeon-field-row">
-          <div>
-            <label>FIDE Rating</label>
-            <input type="text" value={draft.fide_rating} onChange={(e) => updateField('fide_rating', e.target.value)} />
-          </div>
-          <div />
+        <div className="side">
+          {!ON_PAGES && <Account />}
+          {!ON_PAGES && <Connection />}
+          {USES_SCAN_SERVICE && (
+            <section className="panel panel-body">
+              <ScanCodeField />
+            </section>
+          )}
         </div>
-        <div className="pigeon-field-row">
-          <div>
-            <label>Chess.com Username</label>
-            <input type="text" value={draft.chesscom} onChange={(e) => updateField('chesscom', e.target.value)} />
-          </div>
-          <div>
-            <label>Chess.com Rating</label>
-            <input
-              type="text"
-              value={draft.chesscom_rating}
-              onChange={(e) => updateField('chesscom_rating', e.target.value)}
-            />
-          </div>
-        </div>
-        <div className="pigeon-field-row">
-          <div>
-            <label>Lichess Username</label>
-            <input type="text" value={draft.lichess} onChange={(e) => updateField('lichess', e.target.value)} />
-          </div>
-          <div>
-            <label>Lichess Rating</label>
-            <input
-              type="text"
-              value={draft.lichess_rating}
-              onChange={(e) => updateField('lichess_rating', e.target.value)}
-            />
-          </div>
-        </div>
-        <button type="button" className="primary" onClick={() => saveProfile(draft)}>
-          Save profile
-        </button>
-        <p style={{ fontSize: 11, opacity: 0.6, marginTop: 14 }}>
-          This name is matched against White/Black on every archived game to compute your dashboard — keep it
-          consistent.
-        </p>
       </div>
-      <p className="pigeon-note">
-        <a href={`${import.meta.env.BASE_URL}third-party.txt`}>Open-source work that Pigeon uses</a>
-      </p>
     </>
   )
 }

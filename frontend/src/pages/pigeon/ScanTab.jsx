@@ -1,180 +1,248 @@
 import { useRef, useState } from 'react'
 import { getScanCode } from '../../api/browserApi'
+import scoresheet from '../../assets/scoresheet.svg'
+import Icon from '../../components/Icon'
 import ScanCodeField from '../../components/ScanCodeField'
+import Tabs from '../../components/Tabs'
 import { ON_PAGES, USES_SCAN_SERVICE } from '../../config'
 import { usePigeon } from '../../context/PigeonContext'
-import { aboutReader } from '../../scan/readers'
 import { isWaiting } from '../../scan/queue'
+import { aboutReader } from '../../scan/readers'
 import { pgnToLocalGame } from '../../utils/chessMoves'
 
-const STATUS = {
-  pending: ['pending', 'queued'],
-  processing: ['pending', 'reading…'],
-  ok: ['ok', 'clean'],
-  flagged: ['err', 'needs review'],
-  failed: ['err', 'failed'],
+// On a phone or tablet, taking a photo comes first.
+const HAS_CAMERA = matchMedia('(pointer: coarse)').matches
+
+/** What to say about a photo: [icon, kind of note, text]. */
+function noteOn({ status, rows, warning, errorMsg }) {
+  if (errorMsg) return ['alert', 'bad', errorMsg]
+  if (status === 'processing') return [null, '', rows ? `Reading move ${rows}…` : 'Looking for the moves…']
+  if (status === 'ok') return ['check', 'good', 'Read. The game is in Review.']
+  if (status === 'flagged') return ['check', 'good', 'Read. Some moves need an answer in Review.']
+  return warning ? ['alert', 'warn', warning] : [null, '', 'Ready to scan']
 }
 
-export default function ScanTab() {
-  const {
-    pendingImages,
-    addPendingFiles,
-    clearPending,
-    turnPending,
-    removePending,
-    processPendingImages,
-    provider,
-    addReviewGame,
-    showToast,
-  } = usePigeon()
-  const fileRef = useRef(null)
-  const cameraRef = useRef(null)
-  const [pgnPaste, setPgnPaste] = useState('')
+function Photo({ photo, title }) {
+  const { turnPending, removePending } = usePigeon()
+  const [icon, kind, text] = noteOn(photo)
+  const reading = photo.status === 'processing'
+  return (
+    <li className="photo-entry">
+      <span className={`thumb${reading ? ' reading' : ''}`}>
+        <img src={photo.dataUrl} alt="" style={{ rotate: `${photo.turns * 90}deg` }} />
+      </span>
+      <strong>{title}</strong>
+      {!reading && (
+        <div className="photo-actions">
+          <button type="button" className="icon-btn" aria-label={`Turn: ${title}`} title="Turn" onClick={() => turnPending(photo)}>
+            <Icon name="turn" />
+          </button>
+          <button type="button" className="icon-btn" aria-label={`Remove: ${title}`} title="Remove" onClick={() => removePending(photo)}>
+            <Icon name="close" />
+          </button>
+        </div>
+      )}
+      <p className={`note ${kind}`} role="status">
+        {reading && <span className="spinner" />}
+        {icon && <Icon name={icon} size={18} />}
+        {text}
+      </p>
+    </li>
+  )
+}
 
-  const processing = pendingImages.find((p) => p.status === 'processing')
-  const waiting = pendingImages.filter(isWaiting)
-  const needsCode = USES_SCAN_SERVICE && (!getScanCode() || pendingImages.some((p) => p.errorCode === 'access'))
+function Photos() {
+  const { pendingImages: photos, addPendingFiles, clearPending, processPendingImages, openTab, showToast } = usePigeon()
+  const library = useRef(null)
+  const camera = useRef(null)
+  const [dragging, setDragging] = useState(false)
 
-  async function addPgn() {
-    if (!pgnPaste.trim()) return
-    const parsed = pgnToLocalGame(pgnPaste)
-    if (!parsed) {
-      showToast('Could not parse that PGN')
+  const reading = photos.findIndex((p) => p.status === 'processing')
+  const waiting = photos.filter(isWaiting)
+  const needsCode = USES_SCAN_SERVICE && (!getScanCode() || photos.some((p) => p.errorCode === 'access'))
+  const add = (files) => {
+    const pictures = [...files].filter((f) => f.type.startsWith('image/') || /\.hei[cf]$/i.test(f.name))
+    if (pictures.length) addPendingFiles(pictures)
+    else if (files.length) showToast('That is not a photo. Pigeon reads pictures, for example JPG or PNG.')
+  }
+  const picker = (ref, options) => (
+    <input
+      ref={ref}
+      type="file"
+      accept="image/*"
+      hidden
+      {...options}
+      onChange={(e) => {
+        add(e.target.files)
+        e.target.value = ''
+      }}
+    />
+  )
+  const empty = !photos.length
+  const main = (first) => `btn wide${empty && first ? ' green' : ''}`
+  const pickers = (
+    <>
+      {HAS_CAMERA && (
+        <button type="button" className={main(true)} onClick={() => camera.current.click()}>
+          <Icon name="camera" size={empty ? 24 : 20} /> {empty ? 'Take a photo' : 'Take another'}
+        </button>
+      )}
+      <button type="button" className={main(!HAS_CAMERA)} onClick={() => library.current.click()}>
+        <Icon name="photos" size={empty && !HAS_CAMERA ? 24 : 20} /> {empty ? 'Choose photos' : 'Add photos'}
+      </button>
+    </>
+  )
+
+  return (
+    <div
+      className={`panel-body scan-photos${dragging ? ' dragging' : ''}`}
+      onDragOver={(e) => {
+        e.preventDefault()
+        setDragging(true)
+      }}
+      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget) && setDragging(false)}
+      onDrop={(e) => {
+        e.preventDefault()
+        setDragging(false)
+        add(e.dataTransfer.files)
+      }}
+    >
+      {needsCode && <ScanCodeField />}
+      {empty ? (
+        <div className="drop">
+          <span className="viewfinder">
+            <img src={scoresheet} alt="" />
+          </span>
+          <div className="drop-text">
+            <h2>{HAS_CAMERA ? 'Photograph your scoresheet' : 'Add photos of your scoresheets'}</h2>
+            <p className="soft">
+              {HAS_CAMERA ? 'Hold the phone right above it, so that the sheet fills the picture.' : 'Choose them from this computer, or drop them here.'}
+            </p>
+            {pickers}
+          </div>
+        </div>
+      ) : (
+        <>
+          <ul className="photo-list">
+            {photos.map((p, i) => (
+              <Photo key={p.id} photo={p} title={photos.length > 1 ? `Photo ${i + 1}` : 'Your photo'} />
+            ))}
+          </ul>
+          <div className="photo-pickers">{pickers}</div>
+          {reading >= 0 ? (
+            <button type="button" className="btn green wide busy" disabled>
+              <span className="spinner" /> {photos.length > 1 ? `Reading photo ${reading + 1} of ${photos.length}…` : 'Reading…'}
+            </button>
+          ) : waiting.length ? (
+            <button type="button" className="btn green wide" onClick={processPendingImages}>
+              {waiting.every((p) => p.status === 'failed') ? 'Try again' : `Scan ${waiting.length > 1 ? `${waiting.length} photos` : 'photo'}`}
+            </button>
+          ) : (
+            <button type="button" className="btn green wide" onClick={() => openTab('review')}>
+              Go to Review
+            </button>
+          )}
+          {reading < 0 && (
+            <button type="button" className="text-btn" onClick={clearPending}>
+              Remove {photos.length > 1 ? 'all photos' : 'the photo'}
+            </button>
+          )}
+        </>
+      )}
+      {picker(camera, { capture: 'environment' })}
+      {picker(library, { multiple: true })}
+    </div>
+  )
+}
+
+function Paste() {
+  const { addReviewGame, showToast } = usePigeon()
+  const [pgn, setPgn] = useState('')
+
+  async function add(e) {
+    e.preventDefault()
+    const game = pgnToLocalGame(pgn)
+    if (!game) {
+      showToast('These moves could not be read. Paste one game as a PGN, starting at move 1.')
       return
     }
     try {
-      await addReviewGame(parsed)
-      setPgnPaste('')
-      showToast('PGN added to review queue')
+      await addReviewGame(game)
+      setPgn('')
     } catch (err) {
       showToast(err.message)
     }
   }
 
   return (
+    <form className="panel-body paste" onSubmit={add}>
+      <label className="field">
+        <span>One game as a PGN, with or without the lines in brackets</span>
+        <textarea
+          rows={12}
+          value={pgn}
+          onChange={(e) => setPgn(e.target.value)}
+          spellCheck={false}
+          autoCapitalize="none"
+          placeholder={'[Event "Mombasa Open 2024"]\n[White "..."]\n[Black "..."]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6'}
+        />
+      </label>
+      <button type="submit" className="btn green wide" disabled={!pgn.trim()}>
+        Add to review
+      </button>
+    </form>
+  )
+}
+
+export default function ScanTab() {
+  const { tab, openTab, provider } = usePigeon()
+  return (
     <>
-      <div className="pigeon-card" data-label="Bulk Scan">
-        <p style={{ fontSize: 13, opacity: 0.75, marginBottom: 10 }}>
-          Photograph the whole sheet from above, in good light, so that it fills the frame. Pigeon reads the
-          moves, checks them against the rules of chess, and shows you anything it is not sure about.
-        </p>
-        <p className="pigeon-note">{aboutReader(provider)}</p>
-        {needsCode && <ScanCodeField />}
-        <div
-          className="pigeon-drop-zone"
-          role="button"
-          tabIndex={0}
-          onClick={() => fileRef.current?.click()}
-          onKeyDown={(e) => e.key === 'Enter' && fileRef.current?.click()}
-        >
-          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#3a3229" strokeWidth="1.5">
-            <path d="M12 5v14M5 12l7-7 7 7" />
-          </svg>
-          <div className="mono" style={{ fontSize: 12 }}>
-            Click to choose photos (multiple allowed)
-          </div>
-        </div>
-        <div style={{ display: 'flex', gap: 10, marginTop: 10 }}>
-          <button type="button" className="ghost" style={{ flex: 1 }} onClick={() => cameraRef.current?.click()}>
-            📷 Take photo
-          </button>
-          <button type="button" className="ghost" style={{ flex: 1 }} onClick={() => fileRef.current?.click()}>
-            🖼 Choose from library
-          </button>
-        </div>
-        <input
-          ref={cameraRef}
-          type="file"
-          accept="image/*"
-          capture="environment"
-          hidden
-          onChange={(e) => {
-            addPendingFiles(e.target.files)
-            e.target.value = ''
-          }}
-        />
-        <input
-          ref={fileRef}
-          type="file"
-          accept="image/jpeg,image/png,image/webp,image/*"
-          multiple
-          hidden
-          onChange={(e) => {
-            addPendingFiles(e.target.files)
-            e.target.value = ''
-          }}
-        />
-        {pendingImages.length > 0 && (
-          <div className="pigeon-thumb-row">
-            {pendingImages.map((p) => {
-              const [cls, label] = STATUS[p.status]
-              return (
-                <div key={p.id}>
-                  <div className="pigeon-thumb">
-                    <img src={p.dataUrl} alt="" style={{ transform: `rotate(${p.turns * 90}deg)` }} />
-                    <div className={`status ${cls}`}>{label}</div>
-                  </div>
-                  {p.status !== 'processing' && (
-                    <div className="pigeon-thumb-actions">
-                      <button type="button" aria-label="Turn this photo" onClick={() => turnPending(p)}>
-                        ↻
-                      </button>
-                      <button type="button" aria-label="Remove this photo" onClick={() => removePending(p)}>
-                        ✕
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )
-            })}
-          </div>
-        )}
-        {pendingImages.map(
-          (p, i) =>
-            (p.errorMsg || (p.warning && p.status === 'pending')) && (
-              <p key={p.id} className={`pigeon-note ${p.errorMsg ? 'bad' : ''}`} role="status">
-                {pendingImages.length > 1 ? `Photo ${i + 1}: ` : ''}
-                {p.errorMsg || p.warning}
+      <h1 className="page-title">
+        <Icon name="scan" size={30} /> Scan
+      </h1>
+      <div className="columns">
+        <section className="panel">
+          <Tabs
+            label="How to add a game"
+            tabs={[
+              ['scan', 'Photo'],
+              ['paste', 'Paste moves'],
+            ]}
+            current={tab}
+            onChange={openTab}
+          />
+          {tab === 'paste' ? <Paste /> : <Photos />}
+        </section>
+        <div className="side">
+          <section className="panel panel-body tips">
+            <h2>For a good scan</h2>
+            <ul>
+              <li className="note">
+                <Icon name="check" size={18} /> The whole table of moves is in the picture.
+              </li>
+              <li className="note">
+                <Icon name="check" size={18} /> The sheet lies flat, in good light and without shadows.
+              </li>
+              <li className="note">
+                <Icon name="check" size={18} /> The photo is sharp enough to read it yourself.
+              </li>
+            </ul>
+            <p className="note">
+              <Icon name="lock" size={18} /> {aboutReader(provider)}
+            </p>
+          </section>
+          {ON_PAGES && (
+            <section className="panel panel-body tips">
+              <h2>Keep your games safe</h2>
+              <p className="note">
+                <Icon name="download" size={18} />
+                Pigeon saves your photos and games only in this browser, so download the PGNs you want to keep: clearing the browser&apos;s
+                data deletes them, and Safari may do that by itself when you have not opened Pigeon for a week.
               </p>
-            )
-        )}
-        <div style={{ display: 'flex', gap: 10 }}>
-          <button type="button" className="primary" disabled={!waiting.length || !!processing} onClick={processPendingImages}>
-            {processing ? (
-              <>
-                <span className="pigeon-spinner" />{' '}
-                {processing.rows ? `Reading move ${processing.rows}…` : 'Looking at the sheet…'}
-              </>
-            ) : waiting.length && waiting.every((p) => p.status === 'failed') ? (
-              'Try again'
-            ) : (
-              'Extract games'
-            )}
-          </button>
-          {pendingImages.length > 0 && !processing && (
-            <button type="button" className="ghost" style={{ marginTop: 14 }} onClick={clearPending}>
-              Clear queue
-            </button>
+            </section>
           )}
         </div>
-      </div>
-
-      {ON_PAGES && (
-        <p className="pigeon-note">
-          Pigeon saves your photos and games only in this browser, so download the PGNs you want to keep: clearing the browser&apos;s data deletes them, and Safari
-          may do that by itself when you have not opened Pigeon for a week.
-        </p>
-      )}
-
-      <div className="pigeon-card" data-label="Paste PGN">
-        <textarea
-          value={pgnPaste}
-          onChange={(e) => setPgnPaste(e.target.value)}
-          placeholder={'[Event "Mombasa Open 2024"]\n[White "..."]\n[Black "..."]\n1. e4 e5 2. Nf3 ...'}
-        />
-        <button type="button" className="primary" onClick={addPgn}>
-          Add to review
-        </button>
       </div>
     </>
   )

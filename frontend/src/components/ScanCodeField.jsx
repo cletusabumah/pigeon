@@ -9,22 +9,20 @@ export default function ScanCodeField() {
 
   return (
     <form
-      className="pigeon-field-row"
+      className="field-and-button"
       onSubmit={(e) => {
         e.preventDefault()
         setScanCode(code)
         showToast('Access code saved in this browser')
       }}
     >
-      <div>
-        <label htmlFor="scan-code">Scan access code</label>
+      <label className="field">
+        <span>Scan access code</span>
         <input id="scan-code" type="text" autoCapitalize="none" autoComplete="off" value={code} onChange={(e) => setCode(e.target.value)} />
-      </div>
-      <div style={{ display: 'flex', alignItems: 'flex-end' }}>
-        <button type="submit" className="ghost">
-          Save code
-        </button>
-      </div>
+      </label>
+      <button type="submit" className="btn">
+        Save code
+      </button>
     </form>
   )
 }

@@ -1,0 +1,90 @@
+/* The profile, and signing in */
+
+.player-form p {
+  margin-top: 6px;
+  font-size: 14px;
+}
+
+.player-form .btn {
+  margin-top: 4px;
+}
+
+.credits {
+  font-size: 14px;
+}
+
+.credits a {
+  display: inline-block;
+  padding: 6px 0;
+}
+
+.profile > .side:empty {
+  display: none;
+}
+
+.account {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+}
+
+.account > div {
+  flex: 1 1 190px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.account .btn {
+  flex-grow: 1;
+}
+
+.account .avatar {
+  width: 48px;
+  height: 48px;
+  font-size: 23px;
+}
+
+.auth {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 24px;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 24px 16px;
+}
+
+.auth .logo {
+  font-size: 32px;
+}
+
+.auth .logo img {
+  width: 52px;
+  height: 52px;
+}
+
+.auth-card {
+  width: min(400px, 100%);
+  padding: 24px;
+  text-align: center;
+}
+
+.auth-card h1 {
+  margin-bottom: 18px;
+  font-size: 22px;
+}
+
+.auth-card form {
+  display: grid;
+  gap: 12px;
+}
+
+.auth-card input {
+  min-height: 50px;
+}
+
+.auth-switch {
+  margin-top: 18px;
+  color: var(--text-soft);
+}

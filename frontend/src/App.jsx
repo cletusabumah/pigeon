@@ -1,4 +1,5 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
+import Loading from './components/Loading'
 import { AuthProvider, useAuth } from './context/AuthContext'
 import LoginPage from './pages/LoginPage'
 import RegisterPage from './pages/RegisterPage'
@@ -6,7 +7,7 @@ import PigeonApp from './pages/PigeonApp'
 
 function ProtectedRoute({ children }) {
   const { isAuthenticated, loading } = useAuth()
-  if (loading) return <div className="loading full-screen">Loading Pigeon…</div>
+  if (loading) return <Loading>Opening Pigeon…</Loading>
   if (!isAuthenticated) return <Navigate to="/login" replace />
   return children
 }
