@@ -67,6 +67,7 @@ Full index: [`docs/README.md`](docs/README.md)
 | [`docs/what_we_learned.md`](docs/what_we_learned.md) | Weekly log — what we did and learned |
 | [`docs/wireframes.md`](docs/wireframes.md) | Screen layout sketches |
 | [`docs/ocr-strategy.md`](docs/ocr-strategy.md) | OCR engine choice and testing plan |
+| [`docs/deploy-github-pages.md`](docs/deploy-github-pages.md) | Putting the scanner online with GitHub Pages |
 | [`docs/phase-1-tickets.md`](docs/phase-1-tickets.md) | Phase 1 GitHub issues / build order |
 | [`docs/test-data-protocol.md`](docs/test-data-protocol.md) | Consent rules for scoresheet test images |
 
@@ -79,12 +80,14 @@ We chose a **Python backend + React frontend + SQL database** split so each foun
 | Frontend | React + Vite | Fast dev server, component ecosystem, Alex owns UI |
 | Backend | FastAPI (Python) | Async APIs, Pydantic validation, matches our Python coursework |
 | Database | SQLite (dev) → Postgres (staging) | Zero setup locally; standard managed Postgres in production |
-| OCR (Phase 1) | Tesseract + OpenCV | Free, runs locally, swappable via `OcrProvider` — see [`docs/ocr-strategy.md`](docs/ocr-strategy.md) |
+| Reading sheets | Our own small handwriting model, in the browser | Free, private and works without a server — see [`docs/ocr-strategy.md`](docs/ocr-strategy.md) |
 | Chess logic | python-chess | PGN export and move legality validation |
 
 **Why not a monolith or Next.js full-stack?** We want clear boundaries: Cletus ships upload/OCR/review APIs; Alex ships capture, correction UX, and auth UI. FastAPI + React is the same pattern used at many internship-target companies (separate services, OpenAPI docs, CI per layer).
 
-**Why Tesseract first?** Handwriting OCR is hard; Phase 1 proves the pipeline (upload → process → raw text → human correction) without cloud cost or API keys. Cloud OCR (Google Vision, etc.) stays behind the same `OcrProvider` interface for hard sheets later.
+**Why our own model?** Tesseract got us through Phase 1 (upload → process → raw text → human correction), but it cannot read handwriting. The trick is to stop asking "what does this say?" and ask "which legal move does this ink look most like?" for the whole game at once. A small model can answer that on a phone, without paying per scan. [`docs/ocr-strategy.md`](docs/ocr-strategy.md) compares it with the alternatives.
+
+**How we trained it:** We took PaddleOCR's smallest text reader, cut it down to the 26 signs in chess notation, and trained it on drawn practice boxes and 454 photos of handwritten scoresheets, on a computer without a graphics card. We tested versions that had never seen the test sheets: before anyone corrected anything, 99.2% of the moves were right on 25 real sheets, and 98.6% on 20 sheets by a player whose handwriting was new to it. The steps, the results and the mistakes are in [`docs/what_we_learned.md`](docs/what_we_learned.md#december-2026--our-own-scoresheet-reader), the scripts in [`reader-training/`](reader-training/README.md).
 
 ## Project layout
 
@@ -92,6 +95,8 @@ We chose a **Python backend + React frontend + SQL database** split so each foun
 pigeon/
 ├── backend/           # FastAPI (Cletus — Week 1 scaffold)
 ├── frontend/          # React + Vite (Alex)
+├── scan-service/      # Optional server for scans on GitHub Pages (switched off)
+├── reader-training/   # How the reader in the browser was made, and how to improve it
 ├── docs/              # Plans, specs, protocols
 ├── scripts/           # pdone, setup-shell.sh
 ├── test-fixtures/     # Synthetic/consented scoresheets only
@@ -125,7 +130,7 @@ cd backend
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env   # OCR_PROVIDER=mock by default; use tesseract after brew install
+cp .env.example .env
 alembic upgrade head   # create the database from migrations
 uvicorn app.main:app --reload
 ```
@@ -156,6 +161,8 @@ RUN_POSTGRES_MIGRATION_TEST=1 DATABASE_URL=postgresql+asyncpg://postgres:postgre
 ```
 
 CI runs this automatically in the `migrations-postgres` job on every pull request.
+
+**How photos are read:** `OCR_PROVIDER` in `backend/.env` decides, and the app follows after a restart of the server. The default is `pigeon`, our own reader in the browser, which needs no set-up. If your `.env` still says `mock` from an earlier copy, change it: `mock` ignores the photo and always returns the same sample game.
 
 **OCR spike (local):** set `OCR_PROVIDER=tesseract` in `backend/.env`, then:
 
