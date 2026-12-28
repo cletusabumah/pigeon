@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { usePigeon } from '../../context/PigeonContext'
 import { api } from '../../api/client'
+import { ON_PAGES } from '../../config'
 import { downloadText } from '../../utils/chessMoves'
 import ReplayPanel from './ReplayPanel'
 
@@ -56,7 +57,11 @@ export default function ArchiveTab() {
   if (backendOnline === false) {
     return (
       <div className="pigeon-card" data-label="Archive">
-        <p style={{ fontSize: 12, opacity: 0.7 }}>Backend offline — start the FastAPI server to load your synced archive.</p>
+        <p style={{ fontSize: 12, opacity: 0.7 }}>
+          {ON_PAGES
+            ? 'This browser does not let Pigeon store games. Private browsing or blocked site data can cause this.'
+            : 'Backend offline — start the FastAPI server to load your synced archive.'}
+        </p>
       </div>
     )
   }
@@ -76,6 +81,7 @@ export default function ArchiveTab() {
     )
   }
 
+  const saved = archive.games.filter((g) => g.pgn)
   const searchBar = (
     <div className="pigeon-card" data-label="Search">
       <input
@@ -84,6 +90,16 @@ export default function ArchiveTab() {
         value={query}
         onChange={(e) => setQuery(e.target.value)}
       />
+      {saved.length > 0 && (
+        <button
+          type="button"
+          className="ghost"
+          style={{ marginTop: 10 }}
+          onClick={() => downloadText('pigeon-games.pgn', saved.map((g) => g.pgn).join('\n\n'))}
+        >
+          Download {saved.length === 1 ? 'the game' : `all ${saved.length} games`} (PGN)
+        </button>
+      )}
     </div>
   )
 
@@ -116,7 +132,7 @@ export default function ArchiveTab() {
         <button type="button" className="ghost" style={{ marginBottom: 14 }} onClick={() => setActiveEvent(null)}>
           ← All tournaments
         </button>
-        <div className="pigeon-card" data-label={`${activeEvent} (synced)`}>
+        <div className="pigeon-card" data-label={ON_PAGES ? activeEvent : `${activeEvent} (synced)`}>
           {games.map((g) => {
             const w = g.white_player_id ? archive.players[g.white_player_id]?.name : '?'
             const b = g.black_player_id ? archive.players[g.black_player_id]?.name : '?'
@@ -192,10 +208,12 @@ export default function ArchiveTab() {
           <button key={name} type="button" className="pigeon-tourn-item" onClick={() => setActiveEvent(name)}>
             <div>
               <div className="name">
-                {name} <span className="pigeon-tag" style={{ background: 'var(--board-green)' }}>synced</span>
+                {name}
+                {!ON_PAGES && <span className="pigeon-tag" style={{ background: 'var(--board-green)' }}>synced</span>}
               </div>
               <div className="meta">
-                {byEvent[name].length} game{byEvent[name].length === 1 ? '' : 's'} on backend
+                {byEvent[name].length} game{byEvent[name].length === 1 ? '' : 's'}
+                {ON_PAGES ? '' : ' on backend'}
               </div>
             </div>
             <div className="mono" style={{ fontSize: 11 }}>

@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react'
 import { api, clearAuth, getStoredUser, getToken, setAuth } from '../api/client'
+import { ON_PAGES } from '../config'
 
 const AuthContext = createContext(null)
 
@@ -9,7 +10,7 @@ async function localLogin(email, password) {
   return user
 }
 
-export function AuthProvider({ children }) {
+function ServerAuth({ children }) {
   const [user, setUser] = useState(getStoredUser())
   const [loading, setLoading] = useState(!!getToken())
 
@@ -82,6 +83,12 @@ export function AuthProvider({ children }) {
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
+
+// Without a server there is nobody to sign in to: games stay on this device.
+const NO_ACCOUNT = { user: null, loading: false, isAuthenticated: true }
+const NoAuth = ({ children }) => <AuthContext.Provider value={NO_ACCOUNT}>{children}</AuthContext.Provider>
+
+export const AuthProvider = ON_PAGES ? NoAuth : ServerAuth
 
 export function useAuth() {
   const ctx = useContext(AuthContext)

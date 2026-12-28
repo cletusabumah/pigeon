@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import ScanCodeField from '../../components/ScanCodeField'
+import { ON_PAGES, USES_SCAN_SERVICE } from '../../config'
 import { useAuth } from '../../context/AuthContext'
 import { usePigeon } from '../../context/PigeonContext'
 
@@ -18,12 +20,17 @@ export default function ProfileTab() {
     setDraft((prev) => ({ ...prev, [key]: value }))
   }
 
-  return (
+  const connection = ON_PAGES ? (
+    USES_SCAN_SERVICE && (
+      <div className="pigeon-card" data-label="Scanning">
+        <ScanCodeField />
+      </div>
+    )
+  ) : (
     <>
       <div className="pigeon-card" data-label="Backend Connection">
         <p style={{ fontSize: 12, opacity: 0.7, marginBottom: 10 }}>
-          Connected to the Pigeon FastAPI backend via Vite proxy. OCR, validation, and archive sync run
-          server-side.
+          Connected to the Pigeon FastAPI backend via Vite proxy. Validation and archive sync run server-side.
         </p>
         <div className="pigeon-field-row">
           <div>
@@ -64,6 +71,12 @@ export default function ProfileTab() {
           Sign out
         </button>
       </div>
+    </>
+  )
+
+  return (
+    <>
+      {connection}
 
       <div className="pigeon-card" data-label="Player Profile">
         <div className="pigeon-field-row">
@@ -119,6 +132,9 @@ export default function ProfileTab() {
           consistent.
         </p>
       </div>
+      <p className="pigeon-note">
+        <a href={`${import.meta.env.BASE_URL}third-party.txt`}>Open-source work that Pigeon uses</a>
+      </p>
     </>
   )
 }

@@ -1,6 +1,10 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from '../api/client'
-import { reviewToLocalGame, validateMoves } from '../utils/chessMoves'
+import { ON_PAGES, PROVIDER } from '../config'
+import { reconstruct } from '../scan/inBackground'
+import { prepareImage } from '../scan/prepareImage'
+import { readHere } from '../scan/readHere'
+import { BLANK_SHEET, reviewToLocalGame } from '../utils/chessMoves'
 
 const PROFILE_KEY = 'pigeon_profile'
 
@@ -13,6 +17,9 @@ const defaultProfile = {
   lichess: '',
   lichess_rating: '',
 }
+
+const newId = () => Math.random().toString(36).slice(2)
+const isOpen = (move) => move.status === 'problem' || move.status === 'pending'
 
 const PigeonContext = createContext(null)
 
@@ -28,22 +35,28 @@ function loadProfile() {
 export function PigeonProvider({ children }) {
   const [tab, setTab] = useState('scan')
   const [toast, setToast] = useState(null)
+  const [provider, setProvider] = useState(PROVIDER) // how photos are read
   const [pendingImages, setPendingImages] = useState([])
   const [reviewGames, setReviewGames] = useState([])
+  const [opening, setOpening] = useState(true) // until the games left from last time are here
   const [profile, setProfile] = useState(loadProfile)
   const [backendOnline, setBackendOnline] = useState(null)
   const [archive, setArchive] = useState({ events: [], games: [], players: {} })
   const [activeEvent, setActiveEvent] = useState(null)
+  const seenGames = useRef(new Set()) // opened, saved or discarded here, so not to be synced again
+  const latestCheck = useRef(new Map()) // the most recent check of each game wins
+  const savedDrafts = useRef(new Map())
+  const polling = useRef(null) // the check for new scans that is running, if any
 
   const showToast = useCallback((msg) => {
     setToast(msg)
-    setTimeout(() => setToast(null), 2600)
+    setTimeout(() => setToast(null), 4000)
   }, [])
 
   const checkBackend = useCallback(async () => {
     try {
-      const res = await fetch('/health')
-      setBackendOnline(res.ok)
+      setProvider((await api.health()).ocr_provider)
+      setBackendOnline(true)
     } catch {
       setBackendOnline(false)
     }
@@ -53,37 +66,44 @@ export function PigeonProvider({ children }) {
     checkBackend()
   }, [checkBackend])
 
-  const pollReviewQueue = useCallback(async () => {
-    if (backendOnline !== true) return
+  /** Puts a scanned game in the review queue, with every move checked against the others. */
+  const openForReview = useCallback(async (gameId) => {
+    seenGames.current.add(gameId)
     try {
-      const pending = await api.listGames({ game_status: 'needs_review' })
-      const loaded = new Set(reviewGames.filter((g) => g.backendGameId).map((g) => g.backendGameId))
-      const fresh = pending.filter((g) => !loaded.has(g.id))
-      if (!fresh.length) return
-      const added = []
-      for (const g of fresh) {
-        try {
-          const review = await api.getReview(g.id)
-          added.push(reviewToLocalGame(review))
-        } catch {
-          /* skip */
-        }
-      }
-      if (added.length) {
-        setReviewGames((prev) => [...prev, ...added])
-        showToast(`${added.length} new scan${added.length === 1 ? '' : 's'} synced from backend`)
-      }
-    } catch {
-      /* quiet */
+      const game = reviewToLocalGame(await api.getReview(gameId))
+      game.moves = await reconstruct(game.moves)
+      setReviewGames((prev) => (prev.some((g) => g.id === game.id) ? prev : [...prev, game]))
+      return game
+    } catch (err) {
+      seenGames.current.delete(gameId)
+      throw err
     }
-  }, [backendOnline, reviewGames, showToast])
+  }, [])
 
+  const pollReviewQueue = useCallback(() => {
+    const poll = async () => {
+      try {
+        const pending = await api.listGames({ game_status: 'needs_review' })
+        const opened = await Promise.allSettled(pending.filter((g) => !seenGames.current.has(g.id)).map((g) => openForReview(g.id)))
+        const added = opened.filter((o) => o.status === 'fulfilled').length
+        if (added && !ON_PAGES) showToast(`${added} new scan${added === 1 ? '' : 's'} synced from backend`)
+      } catch {
+        /* quiet */
+      }
+      polling.current = null
+    }
+    if (backendOnline) polling.current ??= poll()
+    return polling.current
+  }, [backendOnline, openForReview, showToast])
+
+  // Also when the app opens, so that the tab shows how many games are waiting.
   useEffect(() => {
+    if (!backendOnline) return undefined
+    pollReviewQueue().then(() => setOpening(false))
     if (tab !== 'review') return undefined
-    pollReviewQueue()
     const id = setInterval(pollReviewQueue, 7000)
     return () => clearInterval(id)
-  }, [tab, pollReviewQueue])
+  }, [tab, backendOnline, pollReviewQueue])
 
   const loadArchive = useCallback(async () => {
     if (backendOnline !== true) return
@@ -109,15 +129,52 @@ export function PigeonProvider({ children }) {
     }
   }, [tab, backendOnline, loadArchive])
 
-  const addPendingFiles = useCallback((files) => {
-    const items = Array.from(files).map((file) => ({
-      id: Math.random().toString(36).slice(2),
-      file,
-      dataUrl: URL.createObjectURL(file),
-      status: 'pending',
-      errorMsg: null,
-    }))
-    setPendingImages((prev) => [...prev, ...items])
+  const patchPending = useCallback((id, patch) => {
+    setPendingImages((prev) => prev.map((p) => (p.id === id ? { ...p, ...patch } : p)))
+  }, [])
+
+  /** Looks at a photo right away, so that a bad one can be retaken before it is scanned. */
+  const inspect = useCallback(
+    async ({ id, file, turns }) => {
+      try {
+        const { warning } = await prepareImage(file, turns)
+        patchPending(id, { warning })
+      } catch (err) {
+        patchPending(id, { status: 'failed', errorMsg: err.message })
+      }
+    },
+    [patchPending]
+  )
+
+  const addPendingFiles = useCallback(
+    (files) => {
+      const items = Array.from(files).map((file) => ({
+        id: newId(),
+        file,
+        dataUrl: URL.createObjectURL(file),
+        turns: 0,
+        status: 'pending',
+        warning: null,
+        errorMsg: null,
+      }))
+      setPendingImages((prev) => [...prev, ...items])
+      items.forEach(inspect)
+    },
+    [inspect]
+  )
+
+  const turnPending = useCallback(
+    (item) => {
+      const turned = { ...item, turns: (item.turns + 1) % 4 }
+      patchPending(item.id, { turns: turned.turns, status: 'pending', errorMsg: null })
+      inspect(turned)
+    },
+    [inspect, patchPending]
+  )
+
+  const removePending = useCallback((item) => {
+    URL.revokeObjectURL(item.dataUrl)
+    setPendingImages((prev) => prev.filter((p) => p.id !== item.id))
   }, [])
 
   const clearPending = useCallback(() => {
@@ -125,82 +182,114 @@ export function PigeonProvider({ children }) {
     setPendingImages([])
   }, [pendingImages])
 
+  const discardGame = useCallback(
+    (id) => {
+      const game = reviewGames.find((g) => g.id === id)
+      if (game?.backendGameId) api.discardGame?.(game.backendGameId)
+      setReviewGames((prev) => prev.filter((g) => g.id !== id))
+    },
+    [reviewGames]
+  )
+
+  /** Reads one photo and puts the game in the review queue. */
+  const scan = useCallback(
+    async (photo, onProgress) => {
+      if (provider === 'pigeon' && !ON_PAGES) {
+        // The server cannot keep unfinished scans of this kind, so it gets the photo on saving.
+        const moves = await reconstruct(await readHere(photo, { onProgress }))
+        const game = { ...BLANK_SHEET, id: newId(), moves, photo: URL.createObjectURL(photo), photoFile: photo }
+        setReviewGames((prev) => [...prev, game])
+        return game
+      }
+      const upload = await api.upload(photo)
+      const processed = await api.processUpload(upload.id, { onProgress })
+      if (!processed.game_id) throw new Error('No moves were extracted from this image')
+      return openForReview(processed.game_id)
+    },
+    [provider, openForReview]
+  )
+
   const processPendingImages = useCallback(async () => {
     let anyAdded = false
-    for (let i = 0; i < pendingImages.length; i += 1) {
-      const p = pendingImages[i]
-      if (p.status !== 'pending') continue
-
-      setPendingImages((prev) =>
-        prev.map((item, idx) => (idx === i ? { ...item, status: 'processing' } : item))
-      )
-
+    for (const { id, file, turns, status } of pendingImages) {
+      if (status !== 'pending' && status !== 'failed') continue
+      patchPending(id, { status: 'processing', errorMsg: null, errorCode: null, rows: 0 })
       try {
-        const upload = await api.upload(p.file)
-        const processed = await api.processUpload(upload.id)
-        if (!processed.game_id) throw new Error('No moves were extracted from this image')
-        const review = await api.getReview(processed.game_id)
-        const local = reviewToLocalGame(review)
-        const hasErrors = local.moves.some((m) => !m.legal)
-        setPendingImages((prev) =>
-          prev.map((item, idx) =>
-            idx === i ? { ...item, status: hasErrors ? 'flagged' : 'ok' } : item
-          )
-        )
-        setReviewGames((prev) => [...prev, local])
+        const { photo } = await prepareImage(file, turns)
+        const game = await scan(photo, (rows) => patchPending(id, { rows }))
+        patchPending(id, { status: game.moves.some(isOpen) ? 'flagged' : 'ok' })
         anyAdded = true
       } catch (err) {
-        setPendingImages((prev) =>
-          prev.map((item, idx) =>
-            idx === i ? { ...item, status: 'failed', errorMsg: err.message } : item
-          )
-        )
+        patchPending(id, { status: 'failed', errorMsg: err.message, errorCode: err.code })
       }
     }
     if (anyAdded) setTab('review')
-  }, [pendingImages])
+  }, [pendingImages, patchPending, scan])
 
-  const updateReviewGame = useCallback((index, patch) => {
-    setReviewGames((prev) => prev.map((g, i) => (i === index ? { ...g, ...patch } : g)))
+  const updateReviewGame = useCallback((id, patch) => {
+    setReviewGames((prev) => prev.map((g) => (g.id === id ? { ...g, ...patch } : g)))
   }, [])
 
-  const revalidateReviewGame = useCallback((index) => {
-    setReviewGames((prev) =>
-      prev.map((g, i) => {
-        if (i !== index) return g
-        const raws = g.moves.map((m) => m.raw)
-        return { ...g, moves: validateMoves(raws) }
-      })
-    )
-  }, [])
+  // Corrections survive a reload where the API can store them (see saveDraft in browserApi.js).
+  useEffect(() => {
+    if (!api.saveDraft) return
+    for (const game of reviewGames) {
+      if (!game.backendGameId || savedDrafts.current.get(game.id) === game) continue
+      savedDrafts.current.set(game.id, game)
+      const { tournament, section, round, board, date, white, black, result, moves } = game
+      const draft = { tournament, section, round, board, date, white, black, result, moves }
+      api.saveDraft(game.backendGameId, draft).catch((err) => showToast(err.message))
+    }
+  }, [reviewGames, showToast])
 
-  const applySuggestion = useCallback(
-    (gameIdx, plyIdx, newSan) => {
-      setReviewGames((prev) =>
-        prev.map((g, i) => {
-          if (i !== gameIdx) return g
-          const moves = g.moves.map((m, j) =>
-            j === plyIdx ? { ...m, raw: newSan, san: newSan } : m
-          )
-          return { ...g, moves }
-        })
-      )
-      setTimeout(() => revalidateReviewGame(gameIdx), 0)
+  /** Checks the whole game again after a change: one answer often settles other moves too. */
+  const changeMoves = useCallback(
+    async (game, moves, { quietly = false } = {}) => {
+      const check = {}
+      latestCheck.current.set(game.id, check)
+      updateReviewGame(game.id, { moves, checking: !quietly })
+      try {
+        const checked = await reconstruct(moves)
+        if (latestCheck.current.get(game.id) === check) updateReviewGame(game.id, { moves: checked, checking: false })
+      } catch (err) {
+        updateReviewGame(game.id, { checking: false })
+        showToast(err.message)
+      }
     },
-    [revalidateReviewGame]
+    [showToast, updateReviewGame]
   )
+  const setMove = useCallback(
+    (game, ply, san) => {
+      const answer = (m) => ({ ...m, locked: san, san, status: 'ok', corrected: m.corrected || san !== m.san })
+      const moves = game.moves.map((m, i) => (i === ply ? answer(m) : m))
+      // Confirming the move that is already there changes no other one, so nobody has to wait.
+      const quietly = san === game.moves[ply].san && !moves.some((m) => m.status === 'pending')
+      return changeMoves(game, moves, { quietly })
+    },
+    [changeMoves]
+  )
+  const addMove = useCallback(
+    (game, ply) => {
+      const added = { raw: '', san: '', missing: true, status: 'problem' }
+      return changeMoves(game, [...game.moves.slice(0, ply), added, ...game.moves.slice(ply)])
+    },
+    [changeMoves]
+  )
+  const removeMove = useCallback((game, ply) => changeMoves(game, game.moves.filter((_, i) => i !== ply)), [changeMoves])
 
   const saveReviewGame = useCallback(
-    async (index) => {
-      const g = reviewGames[index]
-      const remaining = g.moves.filter((m) => !m.legal).length
-      if (remaining) {
-        showToast(`${remaining} move(s) still flagged — fix before saving.`)
+    async (g) => {
+      const open = g.moves.filter(isOpen).length
+      if (open) {
+        showToast(`${open} move${open === 1 ? ' is' : 's are'} still open. Settle the red ones first.`)
         return
       }
-      if (!g.backendGameId) {
-        showToast('This game is not linked to the backend yet.')
-        return
+      let id = g.backendGameId
+      if (!id) {
+        id = (await api.createGame({ result: g.result })).id
+        seenGames.current.add(id)
+        updateReviewGame(g.id, { backendGameId: id, photoFile: null })
+        if (g.photoFile) await api.upload(g.photoFile, id)
       }
       const payload = {
         moves: g.moves.map((m, i) => ({ ply: i + 1, san: m.san })),
@@ -211,22 +300,21 @@ export function PigeonProvider({ children }) {
         board: g.board ? parseInt(g.board, 10) || null : null,
         section: g.section || null,
         round: g.round ? parseInt(g.round, 10) || null : null,
+        date: g.date || null,
       }
-      await api.updateMoves(g.backendGameId, payload)
-      await api.verifyGame(g.backendGameId)
-      setReviewGames((prev) => prev.filter((_, i) => i !== index))
+      await api.updateMoves(id, payload)
+      await api.verifyGame(id)
+      setReviewGames((prev) => prev.filter((other) => other.id !== g.id))
       setArchive({ events: [], games: [], players: {} })
-      showToast(`Verified and saved: ${g.tournament || 'Unsorted'}`)
+      const corrected = g.moves.filter((m) => m.corrected).length
+      const work = g.photo ? ` You corrected ${corrected} of ${g.moves.length} moves.` : ''
+      showToast(`Saved to ${g.tournament || 'Unsorted'}.${work}`)
     },
-    [reviewGames, showToast]
+    [showToast, updateReviewGame]
   )
 
-  const discardReviewGame = useCallback((index) => {
-    setReviewGames((prev) => prev.filter((_, i) => i !== index))
-  }, [])
-
   const addReviewGame = useCallback((game) => {
-    setReviewGames((prev) => [...prev, game])
+    setReviewGames((prev) => [...prev, { id: newId(), ...game }])
     setTab('review')
   }, [])
 
@@ -248,14 +336,19 @@ export function PigeonProvider({ children }) {
       pendingImages,
       addPendingFiles,
       clearPending,
+      turnPending,
+      removePending,
       processPendingImages,
       reviewGames,
+      opening,
       updateReviewGame,
-      revalidateReviewGame,
-      applySuggestion,
+      setMove,
+      addMove,
+      removeMove,
       saveReviewGame,
-      discardReviewGame,
+      discardGame,
       addReviewGame,
+      provider,
       profile,
       saveProfile,
       backendOnline,
@@ -273,13 +366,18 @@ export function PigeonProvider({ children }) {
       pendingImages,
       addPendingFiles,
       clearPending,
+      turnPending,
+      removePending,
       processPendingImages,
       reviewGames,
+      opening,
       updateReviewGame,
-      revalidateReviewGame,
-      applySuggestion,
+      setMove,
+      addMove,
+      removeMove,
       saveReviewGame,
-      discardReviewGame,
+      discardGame,
+      provider,
       addReviewGame,
       profile,
       saveProfile,

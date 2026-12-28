@@ -1,69 +1,116 @@
 import { Fragment, useState } from 'react'
+import MoveEditor from '../../components/MoveEditor'
+import ScoresheetPhoto from '../../components/ScoresheetPhoto'
+import { ON_PAGES } from '../../config'
 import { usePigeon } from '../../context/PigeonContext'
 
 const RESULTS = ['1-0', '0-1', '1/2-1/2', '*']
+const MARKS = { problem: '?', fixed: '~', unsure: '~' }
 
-function MoveCell({ gameIdx, move, plyIdx, onApply }) {
-  const [open, setOpen] = useState(false)
-
+function MoveCell({ move, open, onClick }) {
   if (!move) return <div />
+  const unknown = !move.san || (move.status === 'problem' && !move.raw)
+  return (
+    <button type="button" className={`pigeon-movecell ${move.status}`} aria-expanded={open} onClick={onClick}>
+      {unknown ? (move.missing ? 'missing' : 'unread') : move.san} {MARKS[move.status]}
+    </button>
+  )
+}
+
+function GameMoves({ game }) {
+  const { setMove, addMove, removeMove } = usePigeon()
+  const [open, setOpen] = useState(null)
+  const [jumps, setJumps] = useState(0) // so that "Settle move" also scrolls back to an open editor
+  const { moves, checking } = game
+  const isMarked = (m) => m.status === 'fixed' || m.status === 'unsure'
+  const problem = moves.findIndex((m) => m.status === 'problem')
+  const next = problem >= 0 ? problem : moves.findIndex(isMarked)
+  const toCompare = moves.filter(isMarked).length
+
+  const cell = (ply) => (
+    <MoveCell move={moves[ply]} open={open === ply} onClick={() => setOpen(open === ply ? null : ply)} />
+  )
+  const close = (action) => {
+    setOpen(null)
+    action()
+  }
 
   return (
-    <div
-      className={`pigeon-movecell ${move.legal ? '' : 'bad'}`}
-      onClick={() => {
-        if (!move.legal) setOpen(!open)
-      }}
-    >
-      {move.san || move.raw}
-      {!move.legal && open && move.suggestions?.length > 0 && (
-        <div className="pigeon-suggestions">
-          {move.suggestions.map((s) => (
+    <div className={game.photo ? 'pigeon-review-body' : ''}>
+      <div className="pigeon-review-head">
+        {game.photo && <ScoresheetPhoto src={game.photo} />}
+        <div className="pigeon-check-summary" role="status">
+          {checking && 'Checking the game again…'}
+          {!checking && next >= 0 && (
             <button
-              key={s}
               type="button"
-              onMouseDown={(e) => {
-                e.preventDefault()
-                onApply(gameIdx, plyIdx, s)
-                setOpen(false)
+              className="ghost"
+              onClick={() => {
+                setOpen(next)
+                setJumps(jumps + 1)
               }}
             >
-              {s} <span style={{ opacity: 0.6 }}>(suggested)</span>
+              {problem >= 0 ? 'Settle' : 'Compare'} move {Math.floor(next / 2) + 1}
             </button>
-          ))}
-          <button
-            type="button"
-            onMouseDown={(e) => {
-              e.preventDefault()
-              const val = prompt('Enter the move in SAN (e.g. Nf3, exd5, O-O):')
-              if (val) onApply(gameIdx, plyIdx, val.trim())
-              setOpen(false)
-            }}
-          >
-            Enter manually…
-          </button>
+          )}
+          {!checking && problem < 0 && <span>Every move is legal.</span>}
+          {!checking && toCompare > 0 && (
+            <span>
+              {toCompare} {toCompare === 1 ? 'move' : 'moves'} marked ~ to compare with the photo.
+            </span>
+          )}
         </div>
-      )}
+      </div>
+      <div>
+        <div className="pigeon-movegrid">
+          <div className="hd">#</div>
+          <div className="hd">White</div>
+          <div className="hd">Black</div>
+          {Array.from({ length: Math.ceil(moves.length / 2) }, (_, row) => (
+            <Fragment key={row}>
+              <div>{row + 1}</div>
+              {cell(row * 2)}
+              {cell(row * 2 + 1)}
+              {open !== null && Math.floor(open / 2) === row && (
+                <MoveEditor
+                  key={`${open}/${jumps}`}
+                  moves={moves}
+                  ply={open}
+                  photo={game.photo}
+                  onPick={(san) => close(() => setMove(game, open, san))}
+                  onAdd={() => addMove(game, open)}
+                  onRemove={() => close(() => removeMove(game, open))}
+                />
+              )}
+            </Fragment>
+          ))}
+        </div>
+        <button
+          type="button"
+          className="ghost"
+          style={{ marginTop: 10 }}
+          onClick={() => {
+            addMove(game, moves.length)
+            setOpen(moves.length)
+          }}
+        >
+          Add a move at the end
+        </button>
+      </div>
     </div>
   )
 }
 
 export default function ReviewTab() {
-  const {
-    reviewGames,
-    updateReviewGame,
-    applySuggestion,
-    saveReviewGame,
-    discardReviewGame,
-    pollReviewQueue,
-    backendOnline,
-  } = usePigeon()
+  const { reviewGames, opening, updateReviewGame, saveReviewGame, discardGame, pollReviewQueue, backendOnline } =
+    usePigeon()
   const [busy, setBusy] = useState(null)
+  const syncs = backendOnline && !ON_PAGES
 
   if (!reviewGames.length) {
     return (
       <>
-        {backendOnline && (
+        {syncs && (
           <div
             style={{
               display: 'flex',
@@ -81,14 +128,18 @@ export default function ReviewTab() {
             </button>
           </div>
         )}
-        <div className="pigeon-empty">No games queued for review. Scan photos or paste a PGN first.</div>
+        <div className="pigeon-empty">
+          {opening && backendOnline !== false
+            ? 'Opening your games…'
+            : 'No games queued for review. Scan photos or paste a PGN first.'}
+        </div>
       </>
     )
   }
 
   return (
     <>
-      {backendOnline && (
+      {syncs && (
         <div
           style={{
             display: 'flex',
@@ -107,27 +158,23 @@ export default function ReviewTab() {
         </div>
       )}
       {reviewGames.map((g, gi) => {
-        const errCount = g.moves.filter((m) => !m.legal).length
-        const rows = []
-        for (let i = 0; i < g.moves.length; i += 2) {
-          rows.push({ num: i / 2 + 1, w: g.moves[i], wIdx: i, b: g.moves[i + 1], bIdx: i + 1 })
-        }
-        const label = `Game ${gi + 1} of ${reviewGames.length}${errCount ? ` · ${errCount} flagged` : ''}`
+        const open = g.moves.filter((m) => m.status === 'problem').length
+        const label = `Game ${gi + 1} of ${reviewGames.length}${open ? ` · ${open} to settle` : ''}`
 
         return (
-          <div key={g.backendGameId || gi} className="pigeon-card" data-label={label}>
-            {g.backendGameId && (
+          <div key={g.id} className="pigeon-card" data-label={label}>
+            {g.backendGameId && !ON_PAGES && (
               <span className="pigeon-tag" style={{ background: 'var(--board-green)', position: 'absolute', top: -10, right: 14 }}>
                 synced
               </span>
             )}
-            <div className="pigeon-field-row">
+            <div className="pigeon-field-row pair">
               <div>
                 <label>Tournament</label>
                 <input
                   type="text"
                   value={g.tournament}
-                  onChange={(e) => updateReviewGame(gi, { tournament: e.target.value })}
+                  onChange={(e) => updateReviewGame(g.id, { tournament: e.target.value })}
                 />
               </div>
               <div>
@@ -136,38 +183,38 @@ export default function ReviewTab() {
                   type="text"
                   value={g.section || ''}
                   placeholder="Open, U1800, etc."
-                  onChange={(e) => updateReviewGame(gi, { section: e.target.value })}
+                  onChange={(e) => updateReviewGame(g.id, { section: e.target.value })}
                 />
               </div>
             </div>
-            <div className="pigeon-field-row">
+            <div className="pigeon-field-row pair">
               <div>
                 <label>Round</label>
-                <input type="text" value={g.round} onChange={(e) => updateReviewGame(gi, { round: e.target.value })} />
+                <input type="text" value={g.round} onChange={(e) => updateReviewGame(g.id, { round: e.target.value })} />
               </div>
               <div>
                 <label>Board</label>
-                <input type="text" value={g.board || ''} onChange={(e) => updateReviewGame(gi, { board: e.target.value })} />
+                <input type="text" value={g.board || ''} onChange={(e) => updateReviewGame(g.id, { board: e.target.value })} />
               </div>
             </div>
-            <div className="pigeon-field-row">
+            <div className="pigeon-field-row pair">
               <div>
                 <label>White</label>
-                <input type="text" value={g.white} onChange={(e) => updateReviewGame(gi, { white: e.target.value })} />
+                <input type="text" value={g.white} onChange={(e) => updateReviewGame(g.id, { white: e.target.value })} />
               </div>
               <div>
                 <label>Black</label>
-                <input type="text" value={g.black} onChange={(e) => updateReviewGame(gi, { black: e.target.value })} />
+                <input type="text" value={g.black} onChange={(e) => updateReviewGame(g.id, { black: e.target.value })} />
               </div>
             </div>
-            <div className="pigeon-field-row">
+            <div className="pigeon-field-row pair">
               <div>
                 <label>Date</label>
-                <input type="date" value={g.date} onChange={(e) => updateReviewGame(gi, { date: e.target.value })} />
+                <input type="date" value={g.date} onChange={(e) => updateReviewGame(g.id, { date: e.target.value })} />
               </div>
               <div>
                 <label>Result</label>
-                <select value={g.result} onChange={(e) => updateReviewGame(gi, { result: e.target.value })}>
+                <select value={g.result} onChange={(e) => updateReviewGame(g.id, { result: e.target.value })}>
                   {RESULTS.map((r) => (
                     <option key={r} value={r}>
                       {r}
@@ -176,31 +223,16 @@ export default function ReviewTab() {
                 </select>
               </div>
             </div>
-            <div className="pigeon-movegrid">
-              <div className="hd">#</div>
-              <div className="hd">White</div>
-              <div className="hd">Black</div>
-              {rows.map((r) => (
-                <Fragment key={r.num}>
-                  <div>{r.num}</div>
-                  <MoveCell gameIdx={gi} move={r.w} plyIdx={r.wIdx} onApply={applySuggestion} />
-                  {r.b ? (
-                    <MoveCell gameIdx={gi} move={r.b} plyIdx={r.bIdx} onApply={applySuggestion} />
-                  ) : (
-                    <div />
-                  )}
-                </Fragment>
-              ))}
-            </div>
+            <GameMoves game={g} />
             <div style={{ display: 'flex', gap: 10, marginTop: 14 }}>
               <button
                 type="button"
                 className="primary"
-                disabled={busy === gi}
+                disabled={busy === g.id || g.checking}
                 onClick={async () => {
-                  setBusy(gi)
+                  setBusy(g.id)
                   try {
-                    await saveReviewGame(gi)
+                    await saveReviewGame(g)
                   } catch (err) {
                     alert(err.message)
                   } finally {
@@ -208,9 +240,9 @@ export default function ReviewTab() {
                   }
                 }}
               >
-                {busy === gi ? 'Saving…' : 'Confirm & save to archive'}
+                {busy === g.id ? 'Saving…' : 'Confirm & save to archive'}
               </button>
-              <button type="button" className="ghost" onClick={() => discardReviewGame(gi)}>
+              <button type="button" className="ghost" onClick={() => discardGame(g.id)}>
                 Discard
               </button>
             </div>
