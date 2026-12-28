@@ -12,7 +12,7 @@ See also: [`privacy-security.md`](privacy-security.md), [`ocr-strategy.md`](ocr-
 2. **Never commit** `.env`, API keys, or uploads from production/staging.
 3. **Synthetic or consented only** in the repo — everything else stays local or in a private shared drive.
 4. If we are unsure whether a file is okay to store, **we don't commit it** — we ask first.
-5. **Public collections** (HCS, HSCS) may be used for training if their licence allows it. We name them in `reader-training/README.md` and in the app's credits, and the photos stay out of the repo like any other.
+5. **Public collections** (HCS, HSCS) may be used for training if their licence allows it. They are named in `reader-training/README.md` and in the app's credits, and the photos stay out of the repo like any other.
 
 ---
 

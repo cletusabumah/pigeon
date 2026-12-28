@@ -4,7 +4,7 @@ usage: python public-sheets.py hcs folder-with-photos train.jsonl sheets    (the
        python public-sheets.py hscs folder-with-parquet-files data/hscs
 
 HCS (Eicher, Farmer, Li and Majid): sheets from tournaments in the USA. This puts what someone
-typed for each box next to the photo of the sheet, the way cut-boxes.mjs wants it, with our
+typed for each box next to the photo of the sheet, the way cut-boxes.mjs wants it, with the
 corrections from hcs-corrections.json (sheet, number of the box, what it says).
 
 HSCS (Benjamin Kostka): games copied by hand onto a German form with a cell for every character.

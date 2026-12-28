@@ -23,7 +23,7 @@ const defaultProfile = {
 }
 
 const newId = () => Math.random().toString(36).slice(2)
-/** Whether this browser lets us store games. Without that, unfinished ones last until the page is closed. */
+/** Whether this browser lets Pigeon store games. Without that, unfinished ones last until the page is closed. */
 const canStore = () => browserApi.health().then(() => true, () => false)
 const isOpen = (move) => move.status === 'problem' || move.status === 'pending'
 const SCREENS = ['home', 'scan', 'paste', 'review', 'archive', 'profile']

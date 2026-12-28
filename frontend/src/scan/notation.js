@@ -1,5 +1,5 @@
 /**
- * How far is what we read from a given legal move?
+ * How far is a reading from a given legal move?
  *
  * Players rarely write textbook notation. The same capture turns up as "Qxd5", "Qd5",
  * "QxN" or "QxNd5", and readers mix up look-alike characters (c/e, h/b, K/R). matchCost()

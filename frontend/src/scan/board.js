@@ -1,7 +1,7 @@
 /**
  * A small, fast chess board, used only while reconstructing a scanned game.
  *
- * chess.js stays the authority for everything we show or save. It builds SAN and FEN text
+ * chess.js stays the authority for everything the app shows or saves. It builds SAN and FEN text
  * for every move, though, which makes it too slow to follow hundreds of candidate games
  * at once on a phone. board.test.js checks this file against chess.js move by move.
  *
@@ -114,7 +114,7 @@ export function legalMoves(pos) {
     const victim = enPassant ? to - turn * 16 : to
     const taken = squares[victim]
     if (inCheck || type === K || enPassant || mayUncover(from)) {
-      // Make the move on the board just long enough to see whether our king is safe.
+      // Make the move on the board just long enough to see whether the king is safe.
       squares[victim] = 0
       squares[to] = squares[from]
       squares[from] = 0

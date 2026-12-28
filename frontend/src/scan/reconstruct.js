@@ -2,8 +2,8 @@
  * Turn what was read from a scoresheet into the game that was played.
  *
  * Checking one move at a time fails badly on real sheets: a single misread leaves the
- * board in the wrong position and every later move then looks illegal. Instead we follow
- * hundreds of possible games in parallel (a beam search) and keep the one that explains
+ * board in the wrong position and every later move then looks illegal. Instead this follows
+ * hundreds of possible games in parallel (a beam search) and keeps the one that explains
  * the whole sheet with the fewest, most believable misreadings. That also catches the
  * nastiest error, a misread that is itself a legal move, once later moves contradict it.
  */
@@ -35,7 +35,7 @@ const WILD_WIDTH = 150 // but those get places of their own for a while, because
 const WILD_CELLS = 12 // takes a few moves before they turn out to be right
 const CLOSE = 1.2 // rivals further behind than this cast no doubt on the winner
 const FEW = 5 // with more equally good moves than this for an empty box, naming some is no help
-const LOST = { cells: 6, cost: 5 } // so much cost in so few cells: we lost the thread
+const LOST = { cells: 6, cost: 5 } // so much cost in so few cells: the thread is lost
 
 // The reader on this device gives the odds of each character instead of a text (see ink.js).
 // There every legal move stays possible, because one illegible box must not end the search,
@@ -202,7 +202,7 @@ export function reconstructGame(input) {
   for (let n = beam[0].node; n; n = n.prev) path.unshift(n)
   const alternatives = findAlternatives(path, [...rivals, ...beam.slice(1)])
 
-  // Where we lost the thread, everything from the first cell that did not fit is guesswork.
+  // Where the thread is lost, everything from the first cell that did not fit is guesswork.
   const misfit = lostAt === undefined ? -1 : path.findIndex((n) => n.index >= lostAt && n.cost > SAME_MOVE)
   const stuckAt = impossibleAt ?? path[misfit]?.index ?? input.length
   if (misfit >= 0) path = path.slice(0, misfit)

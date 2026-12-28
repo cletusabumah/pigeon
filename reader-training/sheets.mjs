@@ -12,7 +12,7 @@ ort.env.wasm.numThreads = 1
 ort.env.logLevel = 'error'
 
 /**
- * Every photo in the folder that we know something about. Next to club-night.jpg belongs
+ * Every photo in the folder whose moves are known. Next to club-night.jpg belongs
  *   club-night.pgn  the game that was played, and/or
  *   club-night.txt  what is written in the boxes, letter for letter, separated by spaces, with
  *                   a ? for a box that is empty or illegible

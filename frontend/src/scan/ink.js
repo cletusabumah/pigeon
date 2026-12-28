@@ -2,9 +2,9 @@
  * How well does a legal move match the ink in a box?
  *
  * The reader on this device (readHere.worker.js) does not just say what it thinks a box says. For
- * every narrow slice of the box it gives the probability of each character. That lets us ask
+ * every narrow slice of the box it gives the probability of each character. That allows for
  * a far better question than "what does this say?", namely "how likely is it that this ink
- * says Nf3?", and ask it for every move that is legal at that point.
+ * says Nf3?", asked for every move that is legal at that point.
  */
 import { squareName } from './board.js'
 

@@ -1,17 +1,17 @@
 # Scan service
 
-**Switched off.** Pigeon reads scoresheets with its own reader, in the browser. This service is the other way: it sends a photo to Claude, an AI model made by Anthropic, which reads the moves and the names. Every scan costs money, so we only switch it on when we want to pay for that.
+**Switched off.** Pigeon reads scoresheets with its own reader, in the browser. This service is the other way: it sends a photo to Claude, an AI model made by Anthropic, which reads the moves and the names. Every scan costs money, so I only switch it on when I want to pay for that.
 
 It exists because GitHub Pages only serves files, and an API key in a page would be public. The key lives here instead, in a Cloudflare Worker, and people need an access code to use it.
 
-With the FastAPI backend we do not need this service. There, `OCR_PROVIDER=claude_vision` and `ANTHROPIC_API_KEY` in `backend/.env` are enough.
+With the FastAPI backend, this service is not needed. There, `OCR_PROVIDER=claude_vision` and `ANTHROPIC_API_KEY` in `backend/.env` are enough.
 
 ## Switch it on
 
 ### 1. Get an API key and cap what it can spend
 
 1. In the [Claude Console](https://platform.claude.com/), create a workspace called `pigeon` and an API key that belongs to it.
-2. On [Spend limits](https://platform.claude.com/spending/spend-limits), under **Workspace limits**, choose `pigeon` and set a **Monthly spend limit**. This is what protects us if someone abuses the service, so do not skip it.
+2. On [Spend limits](https://platform.claude.com/spending/spend-limits), under **Workspace limits**, choose `pigeon` and set a **Monthly spend limit**. This is what limits the damage if someone abuses the service, so do not skip it.
 
 ### 2. Deploy the service
 
@@ -21,7 +21,7 @@ Needs Node 22.19+ and a free [Cloudflare](https://dash.cloudflare.com/sign-up) a
 cd scan-service
 npx wrangler@4 login
 npx wrangler@4 secret put ANTHROPIC_API_KEY   # paste the key; say yes to creating the Worker
-npx wrangler@4 secret put SCAN_CODE           # make up an access code for our testers
+npx wrangler@4 secret put SCAN_CODE           # make up an access code for the testers
 npx wrangler@4 deploy
 ```
 
@@ -52,7 +52,7 @@ Estimated from the list prices of Claude Opus 5.6 in December 2026 ($4 per milli
 
 Change `MODEL` or `EFFORT` in `wrangler.jsonc`, deploy again, and repeat with the same sheets. If long sheets fail with "The reader did not finish this sheet", raise `MAX_TOKENS` in `src/index.js`.
 
-Everybody shares one access code. Before we offer this to the public, we need accounts with a quota per user (Phase 3).
+Everybody shares one access code. Before I offer this to the public, it needs accounts with a quota per user (Phase 3).
 
 ## Try it on a laptop
 

@@ -80,14 +80,14 @@ We chose a **Python backend + React frontend + SQL database** split so each foun
 | Frontend | React + Vite | Fast dev server, component ecosystem, Alex owns UI |
 | Backend | FastAPI (Python) | Async APIs, Pydantic validation, matches our Python coursework |
 | Database | SQLite (dev) → Postgres (staging) | Zero setup locally; standard managed Postgres in production |
-| Reading sheets | Our own small handwriting model, in the browser | Free, private and works without a server — see [`docs/ocr-strategy.md`](docs/ocr-strategy.md) |
+| Reading sheets | My own small handwriting model, in the browser | Free, private and works without a server — see [`docs/ocr-strategy.md`](docs/ocr-strategy.md) |
 | Chess logic | python-chess | PGN export and move legality validation |
 
 **Why not a monolith or Next.js full-stack?** We want clear boundaries: Cletus ships upload/OCR/review APIs; Alex ships capture, correction UX, and auth UI. FastAPI + React is the same pattern used at many internship-target companies (separate services, OpenAPI docs, CI per layer).
 
-**Why our own model?** Tesseract got us through Phase 1 (upload → process → raw text → human correction), but it cannot read handwriting. The trick is to stop asking "what does this say?" and ask "which legal move does this ink look most like?" for the whole game at once. A small model can answer that on a phone, without paying per scan. [`docs/ocr-strategy.md`](docs/ocr-strategy.md) compares it with the alternatives.
+**Why my own model?** Tesseract was enough for Phase 1 (upload → process → raw text → human correction), but it cannot read handwriting. The trick is to stop asking "what does this say?" and ask "which legal move does this ink look most like?" for the whole game at once. A small model can answer that on a phone, without paying per scan. [`docs/ocr-strategy.md`](docs/ocr-strategy.md) compares it with the alternatives.
 
-**How we trained it:** We took PaddleOCR's smallest text reader, cut it down to the 26 signs in chess notation, and trained it on drawn practice boxes and 454 photos of handwritten scoresheets, on a computer without a graphics card. We tested versions that had never seen the test sheets: before anyone corrected anything, 99.2% of the moves were right on 25 real sheets, and 98.6% on 20 sheets by a player whose handwriting was new to it. The steps, the results and the mistakes are in [`docs/what_we_learned.md`](docs/what_we_learned.md#december-2026--our-own-scoresheet-reader), the scripts in [`reader-training/`](reader-training/README.md).
+**How I trained it:** I took PaddleOCR's smallest text reader, cut it down to the 26 signs in chess notation, and trained it on drawn practice boxes and 454 photos of handwritten scoresheets, on a computer without a graphics card. I tested versions that had never seen the test sheets: before anyone corrected anything, 99.2% of the moves were right on 25 real sheets, and 98.6% on 20 sheets by a player whose handwriting was new to it. The steps, the results and the mistakes are in [`docs/what_we_learned.md`](docs/what_we_learned.md#december-2026--my-own-scoresheet-reader), the scripts in [`reader-training/`](reader-training/README.md).
 
 ## Project layout
 
@@ -162,7 +162,7 @@ RUN_POSTGRES_MIGRATION_TEST=1 DATABASE_URL=postgresql+asyncpg://postgres:postgre
 
 CI runs this automatically in the `migrations-postgres` job on every pull request.
 
-**How photos are read:** `OCR_PROVIDER` in `backend/.env` decides, and the app follows after a restart of the server. The default is `pigeon`, our own reader in the browser, which needs no set-up. If your `.env` still says `mock` from an earlier copy, change it: `mock` ignores the photo and always returns the same sample game.
+**How photos are read:** `OCR_PROVIDER` in `backend/.env` decides, and the app follows after a restart of the server. The default is `pigeon`, the app's own reader in the browser, which needs no set-up. If your `.env` still says `mock` from an earlier copy, change it: `mock` ignores the photo and always returns the same sample game.
 
 **OCR spike (local):** set `OCR_PROVIDER=tesseract` in `backend/.env`, then:
 

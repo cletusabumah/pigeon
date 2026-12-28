@@ -1,6 +1,6 @@
 # Reader training
 
-How we made the reader that scans scoresheets **on the device**, and how to make it better. The app does not need this folder: it only uses the two files that come out of it.
+How I made the reader that scans scoresheets **on the device**, and how to make it better. The app does not need this folder: it only uses the two files that come out of it.
 
 | File in `frontend/src/scan/` | What it knows | Made by |
 |------|---------------|---------|
@@ -12,11 +12,11 @@ How we made the reader that scans scoresheets **on the device**, and how to make
 1. **Find the boxes** (`findTable.js`). It follows the printed lines, so the sheet may be tilted or a little curved.
 2. **Work out which move is where** (`sheetReader.js`), from the printed move numbers.
 3. **Read each box** (`chessReader.onnx`). The network does not answer "Nf3". For every narrow slice of the box it gives the odds of each character.
-4. **Find the game** (`reconstruct.js`). For every *legal* move we can now ask how likely it is that this ink says that move. We follow hundreds of possible games at once and keep the one that explains the whole sheet best. Where the ink fits two moves, `humanMoves.js` prefers the one a person would play.
+4. **Find the game** (`reconstruct.js`). For every *legal* move, it asks how likely it is that this ink says that move. It follows hundreds of possible games at once and keeps the one that explains the whole sheet best. Where the ink fits two moves, `humanMoves.js` prefers the one a person would play.
 
 Step 4 is why this works at all: a box that could be `Bg5` or `Bg6` on its own is usually settled by the rest of the game.
 
-[`docs/what_we_learned.md`](../docs/what_we_learned.md#december-2026--our-own-scoresheet-reader) tells how we got here and how well it does.
+[`docs/what_we_learned.md`](../docs/what_we_learned.md#december-2026--my-own-scoresheet-reader) tells how I got here and how well it does.
 
 ## Measure it
 
@@ -31,7 +31,7 @@ It prints how many moves were read letter for letter, how many were right after 
 
 ## Make it better
 
-**More real handwriting is the most promising step**, above all from other players and other printed forms: the 206 tournament sheets we trained on all have the same form, and one player wrote more than a third of them. Every corrected sheet gives about 80 labelled boxes. Only use sheets we have consent for (see [`docs/test-data-protocol.md`](../docs/test-data-protocol.md)), and never commit them.
+**More real handwriting is the most promising step**, above all from other players and other printed forms: the 206 tournament sheets I trained on all have the same form, and one player wrote more than a third of them. Every corrected sheet gives about 80 labelled boxes. Only use sheets with consent (see [`docs/test-data-protocol.md`](../docs/test-data-protocol.md)), and never commit them.
 
 ### 1. Get the raw material (once)
 
@@ -42,7 +42,7 @@ npm install --no-save $(cat fonts.txt)
 ```
 
 - **EMNIST** (handwritten letters by hundreds of people): download the gzip files from [NIST](https://www.nist.gov/itl/products-and-services/emnist-dataset) and unpack the `emnist-balanced-*` ones into a folder.
-- **PaddleOCR's PP-OCRv6 tiny recogniser**, our starting point, already converted to ONNX: put `PP-OCRv6_tiny_rec.onnx` and `ppocrv6_tiny_dict.txt` from [ppu-paddle-ocr-models](https://github.com/PT-Perkasa-Pilar-Utama/ppu-paddle-ocr-models/tree/main/recognition) into `reader-training/data/`.
+- **PaddleOCR's PP-OCRv6 tiny recogniser**, the starting point, already converted to ONNX: put `PP-OCRv6_tiny_rec.onnx` and `ppocrv6_tiny_dict.txt` from [ppu-paddle-ocr-models](https://github.com/PT-Perkasa-Pilar-Utama/ppu-paddle-ocr-models/tree/main/recognition) into `reader-training/data/`.
 - **HCS** (tournament sheets from the USA, 385 MB): [`data.tar`](https://huggingface.co/datasets/Chesscorner/HCS_pictures) with the photos, to unpack into a folder, and [`train.jsonl`](https://huggingface.co/datasets/Chesscorner/jsonl-chess-dataset) with what is written in each box.
 - **HSCS** (games copied by hand onto a German form, 5.7 GB): the `.parquet` files from [BenjaminKost/HSCS](https://huggingface.co/datasets/BenjaminKost/HSCS).
 
@@ -54,21 +54,21 @@ python boxes.py preview.png     # have a look at the practice boxes
 ### 2. Cut up the real sheets
 
 ```bash
-node cut-boxes.mjs ~/pigeon-sheets data/ours                       # our own
+node cut-boxes.mjs ~/pigeon-sheets data/mine                       # my own
 
 python public-sheets.py hcs folder-with-photos train.jsonl data/hcs-sheets    # the public ones
 node cut-boxes.mjs data/hcs-sheets data/hcs
 python public-sheets.py hscs folder-with-parquet-files data/hscs
 ```
 
-Some of the text in the HCS list is not what the sheets say. We corrected about 450 of its 13,700 moves in `hcs-corrections.json`, and `public-sheets.py` uses those.
+Some of the text in the HCS list is not what the sheets say. I corrected about 450 of its 13,700 moves in `hcs-corrections.json`, and `public-sheets.py` uses those.
 
 Next to each photo, `cut-boxes.mjs` wants the game (`club-night.pgn`) or, better, what is written in every box (`club-night.txt`: the moves as the player wrote them, with a `?` for a box that is empty or illegible).
 
 ### 3. Train and export
 
 ```bash
-python train.py reader.pt --samples 300000 --real data/ours data/hcs data/hscs --test club-night,mombasa-r3
+python train.py reader.pt --samples 300000 --real data/mine data/hcs data/hscs --test club-night,mombasa-r3
 python export.py reader.pt ../frontend/src/scan/chessReader.onnx
 ```
 
