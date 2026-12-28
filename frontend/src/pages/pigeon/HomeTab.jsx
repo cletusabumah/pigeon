@@ -11,8 +11,8 @@ export default function HomeTab() {
   const { archive, reviewGames, opening, profile, backendOnline, openTab } = usePigeon()
   const games = useMemo(() => describeGames(archive), [archive])
 
-  // Without saved games it takes a moment longer to know whether some are still waiting to be checked.
-  if (backendOnline !== false && (!archive.loaded || (opening && !games.length))) {
+  // Without any games it takes a moment longer to know whether some are still waiting to be checked.
+  if (backendOnline !== false && (!archive.loaded || (opening && !games.length && !reviewGames.length))) {
     return (
       <OpeningGames
         title={
