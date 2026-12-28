@@ -1,4 +1,4 @@
-"""Deleting saved games and empty events."""
+"""Deleting games."""
 
 import io
 from uuid import uuid4
@@ -79,16 +79,20 @@ async def test_a_game_can_be_deleted_when_its_photo_is_already_gone(client, samp
 
 
 @pytest.mark.asyncio
-async def test_only_an_empty_event_can_be_deleted(client, sample_png):
-    game = await _saved_game(client, sample_png)
-    event = f"/api/v1/events/{game['event_id']}"
-    assert (await client.delete(event)).status_code == 409
-    await client.delete(f"/api/v1/games/{game['id']}")
-    assert (await client.delete(event)).status_code == 204
-    assert (await client.get(event)).status_code == 404
+async def test_a_tournament_goes_with_its_last_game(client, sample_png):
+    for name in ("Club night", "Mombasa Open"):  # added by hand, before there were games
+        await client.post("/api/v1/events", json={"name": name})
+    first, second = await _saved_game(client, sample_png), await _saved_game(client, sample_png)
+
+    async def tournaments():
+        return {e["name"] for e in (await client.get("/api/v1/events")).json()}
+
+    await client.delete(f"/api/v1/games/{first['id']}")
+    assert await tournaments() == {"Club night", "Mombasa Open"}
+    await client.delete(f"/api/v1/games/{second['id']}")
+    assert await tournaments() == {"Mombasa Open"}
 
 
 @pytest.mark.asyncio
-async def test_unknown_games_and_events(client):
+async def test_unknown_games(client):
     assert (await client.delete(f"/api/v1/games/{uuid4()}")).status_code == 404
-    assert (await client.delete(f"/api/v1/events/{uuid4()}")).status_code == 404

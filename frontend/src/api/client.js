@@ -72,7 +72,6 @@ const serverApi = {
   listEvents: () => request('/api/v1/events'),
   createEvent: (body) => request('/api/v1/events', { method: 'POST', body: JSON.stringify(body) }),
   getEvent: (id) => request(`/api/v1/events/${id}`),
-  deleteEvent: (id) => request(`/api/v1/events/${id}`, { method: 'DELETE' }),
 
   listPlayers: () => request('/api/v1/players'),
 

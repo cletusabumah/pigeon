@@ -9,7 +9,7 @@ import { isWaiting, readAnyWayUp, readInTurn } from '../scan/queue'
 import { readHere } from '../scan/readHere'
 import { BLANK_SHEET, reviewToLocalGame } from '../utils/chessMoves'
 import { emptiedBy } from '../utils/games'
-import { saveGame } from '../utils/saveGame'
+import { discardUnlessSaved, saveGame } from '../utils/saveGame'
 
 const PROFILE_KEY = 'pigeon_profile'
 
@@ -57,6 +57,7 @@ export function PigeonProvider({ children }) {
   const [backendOnline, setBackendOnline] = useState(null)
   const [archive, setArchive] = useState(NOT_LOADED)
   const [activeEvent, setActiveEvent] = useState(null)
+  const latestLoad = useRef(null) // an earlier answer may still have a game that was deleted since
   const seenGames = useRef(new Set()) // opened, saved or discarded here, so not to be synced again
   const latestCheck = useRef(new Map()) // the most recent check of each game wins
   const savedDrafts = useRef(new Map())
@@ -153,6 +154,8 @@ export function PigeonProvider({ children }) {
 
   const loadArchive = useCallback(async () => {
     if (backendOnline !== true) return
+    const load = {}
+    latestLoad.current = load
     setArchive((prev) => (prev.error ? NOT_LOADED : prev))
     try {
       const [events, games, players] = await Promise.all([
@@ -164,8 +167,9 @@ export function PigeonProvider({ children }) {
       players.forEach((p) => {
         playerMap[p.id] = p
       })
-      setArchive({ events, games, players: playerMap, loaded: true, error: null })
+      if (latestLoad.current === load) setArchive({ events, games, players: playerMap, loaded: true, error: null })
     } catch (err) {
+      if (latestLoad.current !== load) return
       setArchive((prev) => (prev.loaded ? prev : { ...NOT_LOADED, error: err.message }))
       showToast(`Could not load your games: ${err.message}`)
     }
@@ -180,17 +184,14 @@ export function PigeonProvider({ children }) {
   /** Deletes a saved game for good. Its tournament goes with it if no other game is in there. */
   const deleteGame = useCallback(
     async (id) => {
-      const emptied = emptiedBy(id, archive).map((e) => e.id)
       await api.deleteGame(id)
-      setArchive((prev) => ({ ...prev, games: prev.games.filter((g) => g.id !== id) }))
-      // If this fails, the tournament only stays in the list without games.
-      const gone = await Promise.allSettled(emptied.map((event) => api.deleteEvent(event)))
-      if (emptied.length && gone.every((g) => g.status === 'fulfilled')) {
-        setArchive((prev) => ({ ...prev, events: prev.events.filter((e) => !emptied.includes(e.id)) }))
-        setActiveEvent(null)
-      }
+      setArchive((prev) => {
+        const emptied = emptiedBy(prev.games.find((g) => g.id === id), prev)
+        return { ...prev, games: prev.games.filter((g) => g.id !== id), events: prev.events.filter((e) => !emptied.includes(e)) }
+      })
+      loadArchive()
     },
-    [archive]
+    [loadArchive]
   )
 
   const patchPending = useCallback((id, patch) => {
@@ -247,12 +248,18 @@ export function PigeonProvider({ children }) {
   }, [changePhotos, pendingImages])
 
   const discardGame = useCallback(
-    (id) => {
+    async (id) => {
       const game = gamesNow.current.find((g) => g.id === id)
       if (!game) return // saved in the meantime
-      const stored = [game.draftId && browserApi.deleteGame(game.draftId), !ON_PAGES && game.backendGameId && api.deleteGame(game.backendGameId)]
-      Promise.all(stored).catch((err) => showToast(err.message))
       setReviewGames((prev) => prev.filter((g) => g.id !== id))
+      try {
+        const saved = []
+        if (game.draftId) saved.push(await discardUnlessSaved(game.draftId, browserApi))
+        if (game.backendGameId && !ON_PAGES) saved.push(await discardUnlessSaved(game.backendGameId, api))
+        if (saved.includes(true)) showToast('This game is already in your archive. You can delete it there.')
+      } catch (err) {
+        showToast(err.message)
+      }
     },
     [showToast]
   )

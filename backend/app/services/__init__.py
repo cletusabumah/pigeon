@@ -322,9 +322,9 @@ class ReviewService:
         return await self.get_game_for_review(game_id)
 
     async def delete_game(self, game_id: uuid.UUID) -> None:
-        """Delete a game for good: its moves, the photos of its scoresheet and the names of its players.
+        """Delete a game for good, with all that only this game had: moves, photos, players and tournament.
 
-        A player stays if another game has them, or if they have a federation ID.
+        A player with a federation ID stays.
         """
         game = await self._load_game(game_id)
         if game is None:
@@ -332,6 +332,7 @@ class ReviewService:
 
         photos = [Path(upload.storage_path) for upload in game.uploads]
         players = {game.white_player, game.black_player} - {None}
+        tournament = game.event.name if game.event else None
         for upload in game.uploads:
             await self.db.delete(upload)
         await self.db.delete(game)
@@ -341,6 +342,10 @@ class ReviewService:
             has_id = player.uscf_id or player.fide_id
             if not has_id and (await self.db.execute(others.limit(1))).first() is None:
                 await self.db.delete(player)
+        # Saving gives every game an event of its own, so a tournament is all events of one name.
+        its_games = select(Game.id).join(Event).where(Event.name == tournament)
+        if tournament and (await self.db.execute(its_games.limit(1))).first() is None:
+            await self.db.execute(delete(Event).where(Event.name == tournament))
         await self.db.commit()
         # Last, so that no photo is gone while its game is still there.
         for photo in photos:

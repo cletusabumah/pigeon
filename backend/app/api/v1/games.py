@@ -46,17 +46,6 @@ async def get_event(event_id: UUID, db: AsyncSession = Depends(get_db)):
     return event
 
 
-@router.delete("/events/{event_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_event(event_id: UUID, db: AsyncSession = Depends(get_db)):
-    event = await db.get(Event, event_id)
-    if event is None:
-        raise HTTPException(status_code=404, detail="Event not found")
-    if (await db.execute(select(Game.id).where(Game.event_id == event_id).limit(1))).first():
-        raise HTTPException(status_code=409, detail="This event still has games")
-    await db.delete(event)
-    await db.commit()
-
-
 @router.post("/players", response_model=PlayerResponse, status_code=status.HTTP_201_CREATED)
 async def create_player(payload: PlayerCreate, db: AsyncSession = Depends(get_db)):
     player = Player(**payload.model_dump())

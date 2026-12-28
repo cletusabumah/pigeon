@@ -13,15 +13,19 @@ import ReplayPanel from './ReplayPanel'
 
 const matches = (game, query) => [game.white, game.black, game.event, game.result].join(' ').toLowerCase().includes(query.trim().toLowerCase())
 
+/** The names of the tournaments. Games without one come last. */
+function tournamentsOf({ events }, games) {
+  const names = [...new Set(events.map((e) => e.name))].sort((a, b) => a.localeCompare(b))
+  return games.some((g) => g.event === NO_EVENT) ? [...names, NO_EVENT] : names
+}
+
 /** All tournaments, to choose one or to add one. */
-function Tournaments({ games }) {
-  const { archive, activeEvent, setActiveEvent, loadArchive, showToast } = usePigeon()
+function Tournaments({ games, names, chosen }) {
+  const { setActiveEvent, loadArchive, showToast } = usePigeon()
   const [adding, setAdding] = useState(false)
   const [name, setName] = useState('')
   const [creating, setCreating] = useState(false)
   const count = (event) => games.filter((g) => g.event === event).length
-  const names = [...new Set(archive.events.map((e) => e.name))].sort((a, b) => a.localeCompare(b))
-  if (count(NO_EVENT)) names.push(NO_EVENT)
 
   async function create(e) {
     e.preventDefault()
@@ -49,7 +53,7 @@ function Tournaments({ games }) {
       <ul>
         {[null, ...names].map((event) => (
           <li key={event ?? ''}>
-            <button type="button" aria-pressed={event === activeEvent} onClick={() => setActiveEvent(event)}>
+            <button type="button" aria-pressed={event === chosen} onClick={() => setActiveEvent(event)}>
               <span>{event ?? 'All games'}</span>
               <span className="dim">{event ? count(event) : games.length}</span>
             </button>
@@ -79,7 +83,7 @@ function Tournaments({ games }) {
 /** Asks before a saved game is deleted. */
 function DeleteGame({ game, onClose }) {
   const { archive, deleteGame, gameId, openTab, showToast } = usePigeon()
-  const [tournament] = emptiedBy(game.id, archive)
+  const [tournament] = emptiedBy(archive.games.find((g) => g.id === game.id), archive)
   const named = game.white !== '?' && game.black !== '?'
   const players = `${game.white} – ${game.black}`
 
@@ -141,7 +145,9 @@ export default function ArchiveTab() {
     )
   }
 
-  const shown = games.filter((g) => (!activeEvent || g.event === activeEvent) && matches(g, query))
+  const names = tournamentsOf(archive, games)
+  const chosen = names.includes(activeEvent) ? activeEvent : null // it may have left the list with its last game
+  const shown = games.filter((g) => (!chosen || g.event === chosen) && matches(g, query))
   const waiting = reviewGames.length
   const those = shown.length < games.length ? `these ${shown.length}` : `all ${shown.length}`
   return (
@@ -187,7 +193,7 @@ export default function ArchiveTab() {
               />
             </section>
           ) : games.length ? (
-            <div className="panel panel-body soft">{query ? `No game matches “${query}”${activeEvent ? ` in ${activeEvent}` : ''}.` : 'No games in this tournament yet.'}</div>
+            <div className="panel panel-body soft">{query ? `No game matches “${query}”${chosen ? ` in ${chosen}` : ''}.` : 'No games in this tournament yet.'}</div>
           ) : (
             <Empty
               title="No saved games yet"
@@ -201,7 +207,7 @@ export default function ArchiveTab() {
             </Empty>
           )}
         </div>
-        <Tournaments games={games} />
+        <Tournaments games={games} names={names} chosen={chosen} />
       </div>
       {question}
     </>

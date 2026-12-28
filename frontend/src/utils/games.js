@@ -47,10 +47,10 @@ export function describeGames({ events, games, players }) {
  * The tournament that would have no games left without this one, or nothing if it has others.
  * A list, because the server can have several entries by the same name.
  */
-export function emptiedBy(id, { events, games }) {
-  const nameOf = (game) => events.find((e) => e.id === game?.event_id)?.name
-  const name = nameOf(games.find((g) => g.id === id))
-  if (!name || games.some((g) => g.id !== id && nameOf(g) === name)) return []
+export function emptiedBy(game, { events, games }) {
+  const nameOf = (g) => events.find((e) => e.id === g?.event_id)?.name
+  const name = nameOf(game)
+  if (!name || games.some((g) => g.id !== game.id && nameOf(g) === name)) return []
   return events.filter((e) => e.name === name)
 }
 

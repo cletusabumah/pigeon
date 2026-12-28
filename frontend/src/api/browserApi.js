@@ -8,6 +8,7 @@ import { PROVIDER, SCAN_URL, USES_SCAN_SERVICE } from '../config'
 import { readHere } from '../scan/readHere'
 import { readSheet, toCells } from '../scan/readSheet'
 import { BLANK_SHEET, gameToPgn } from '../utils/chessMoves'
+import { emptiedBy } from '../utils/games'
 
 const CODE_KEY = 'pigeon_scan_code'
 export function getScanCode() {
@@ -96,7 +97,6 @@ export const browserApi = {
     await put('events', event)
     return event
   },
-  deleteEvent: (id) => remove('events', id),
 
   // A player is just a name here, so the name doubles as the id.
   async listPlayers() {
@@ -107,11 +107,16 @@ export const browserApi = {
   async listGames({ game_status: status } = {}) {
     return (await all('games')).filter((g) => !status || g.status === status).sort(newest)
   },
+  getGame: (id) => get('games', id),
   createGame: newGame,
+  /** Its photo goes too, and its tournament if no other game is in there. */
   async deleteGame(id) {
-    const { photo_id: photo } = (await get('games', id)) ?? {}
+    const game = await get('games', id)
+    if (!game) return
     await remove('games', id)
-    if (photo) await remove('photos', photo)
+    if (game.photo_id) await remove('photos', game.photo_id)
+    // Asked only now, because another game may be deleted at the same time.
+    for (const event of emptiedBy(game, { events: await all('events'), games: await all('games') })) await remove('events', event.id)
   },
 
   async upload(photo) {

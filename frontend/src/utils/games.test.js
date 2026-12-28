@@ -67,8 +67,10 @@ test('has no results for someone who is in no game', () => {
 test('knows which tournament a deleted game leaves empty', () => {
   const events = [{ id: 1, name: 'Club night' }, { id: 2, name: 'Club night' }, { id: 3, name: 'Mombasa Open' }]
   const games = [{ id: 'a', event_id: 1 }, { id: 'b', event_id: 2 }, { id: 'c', event_id: 3 }, { id: 'd', event_id: null }]
-  assert.deepEqual(emptiedBy('c', { events, games }), [events[2]])
-  assert.deepEqual(emptiedBy('a', { events, games }), []) // b is in Club night as well
-  assert.deepEqual(emptiedBy('a', { events, games: games.slice(0, 1) }), events.slice(0, 2))
-  assert.deepEqual(emptiedBy('d', { events, games }), [])
+  const [a, , c, d] = games
+  assert.deepEqual(emptiedBy(c, { events, games }), [events[2]])
+  assert.deepEqual(emptiedBy(a, { events, games }), []) // b is in Club night as well
+  assert.deepEqual(emptiedBy(a, { events, games: [a, c, d] }), events.slice(0, 2))
+  assert.deepEqual(emptiedBy(a, { events, games: [] }), events.slice(0, 2)) // the same once it is deleted
+  assert.deepEqual(emptiedBy(d, { events, games }), [])
 })
