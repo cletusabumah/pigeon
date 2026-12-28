@@ -53,11 +53,14 @@ export function PigeonProvider({ children }) {
   const savedDrafts = useRef(new Map())
   const polling = useRef(null) // the check for new scans that is running, if any
   const photosNow = useRef(pendingImages) // for work that takes a while, during which these change
+  const changePhotos = useCallback((change) => {
+    photosNow.current = change(photosNow.current)
+    setPendingImages(photosNow.current)
+  }, [])
   const gamesNow = useRef(reviewGames)
   useEffect(() => {
-    photosNow.current = pendingImages
     gamesNow.current = reviewGames
-  }, [pendingImages, reviewGames])
+  }, [reviewGames])
 
   const showToast = useCallback((msg) => {
     setToast(msg)
@@ -117,10 +120,16 @@ export function PigeonProvider({ children }) {
       await openFrom(browserApi)
       const added = ON_PAGES || !backendOnline ? 0 : await openFrom(api)
       if (added) showToast(`${added} new scan${added === 1 ? '' : 's'} synced from backend`)
-      polling.current = null
     }
-    polling.current ??= poll()
-    return polling.current
+    // One at a time. A check that began while the backend was offline did not look there.
+    const running = polling.current
+    if (running?.online === backendOnline) return running.done
+    const current = { online: backendOnline }
+    polling.current = current
+    current.done = Promise.resolve(running?.done).then(poll).then(() => {
+      if (polling.current === current) polling.current = null
+    })
+    return current.done
   }, [backendOnline, openForReview, showToast])
 
   // Also when the app opens, so that the tab shows how many games are waiting.
@@ -157,8 +166,8 @@ export function PigeonProvider({ children }) {
   }, [tab, backendOnline, loadArchive])
 
   const patchPending = useCallback((id, patch) => {
-    setPendingImages((prev) => prev.map((p) => (p.id === id ? { ...p, ...patch } : p)))
-  }, [])
+    changePhotos((prev) => prev.map((p) => (p.id === id ? { ...p, ...patch } : p)))
+  }, [changePhotos])
 
   /** Looks at a photo right away, so that a bad one can be retaken before it is scanned. */
   const inspect = useCallback(
@@ -184,10 +193,10 @@ export function PigeonProvider({ children }) {
         warning: null,
         errorMsg: null,
       }))
-      setPendingImages((prev) => [...prev, ...items])
+      changePhotos((prev) => [...prev, ...items])
       items.forEach(inspect)
     },
-    [inspect]
+    [changePhotos, inspect]
   )
 
   const turnPending = useCallback(
@@ -201,13 +210,13 @@ export function PigeonProvider({ children }) {
 
   const removePending = useCallback((item) => {
     URL.revokeObjectURL(item.dataUrl)
-    setPendingImages((prev) => prev.filter((p) => p.id !== item.id))
-  }, [])
+    changePhotos((prev) => prev.filter((p) => p.id !== item.id))
+  }, [changePhotos])
 
   const clearPending = useCallback(() => {
     pendingImages.forEach((p) => URL.revokeObjectURL(p.dataUrl))
-    setPendingImages([])
-  }, [pendingImages])
+    changePhotos(() => [])
+  }, [changePhotos, pendingImages])
 
   const discardGame = useCallback(
     (id) => {
