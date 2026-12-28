@@ -94,5 +94,17 @@ async def test_a_tournament_goes_with_its_last_game(client, sample_png):
 
 
 @pytest.mark.asyncio
+async def test_discarding_leaves_a_saved_game_alone(client, sample_png):
+    saved = await _saved_game(client, sample_png)
+    unsaved = (await client.post("/api/v1/games", json={})).json()["id"]
+    await client.patch(f"/api/v1/games/{unsaved}/moves", json={**REVIEW, "event_name": "Half way open"})
+
+    assert (await client.delete(f"/api/v1/games/{saved['id']}?unsaved_only=true")).status_code == 409
+    assert (await client.delete(f"/api/v1/games/{unsaved}?unsaved_only=true")).status_code == 204
+    assert [g["id"] for g in (await client.get("/api/v1/games")).json()] == [saved["id"]]
+    assert [e["name"] for e in (await client.get("/api/v1/events")).json()] == ["Club night"]
+
+
+@pytest.mark.asyncio
 async def test_unknown_games(client):
     assert (await client.delete(f"/api/v1/games/{uuid4()}")).status_code == 404

@@ -8,8 +8,8 @@ import { prepareImage } from '../scan/prepareImage'
 import { isWaiting, readAnyWayUp, readInTurn } from '../scan/queue'
 import { readHere } from '../scan/readHere'
 import { BLANK_SHEET, reviewToLocalGame } from '../utils/chessMoves'
-import { emptiedBy } from '../utils/games'
-import { discardUnlessSaved, saveGame } from '../utils/saveGame'
+import { describeGames, emptiedBy } from '../utils/games'
+import { saveGame } from '../utils/saveGame'
 
 const PROFILE_KEY = 'pigeon_profile'
 
@@ -57,7 +57,7 @@ export function PigeonProvider({ children }) {
   const [backendOnline, setBackendOnline] = useState(null)
   const [archive, setArchive] = useState(NOT_LOADED)
   const [activeEvent, setActiveEvent] = useState(null)
-  const latestLoad = useRef(null) // an earlier answer may still have a game that was deleted since
+  const latestLoad = useRef(null) // an earlier answer does not know what was saved or deleted since
   const seenGames = useRef(new Set()) // opened, saved or discarded here, so not to be synced again
   const latestCheck = useRef(new Map()) // the most recent check of each game wins
   const savedDrafts = useRef(new Map())
@@ -153,7 +153,6 @@ export function PigeonProvider({ children }) {
   }, [tab, backendOnline, pollReviewQueue])
 
   const loadArchive = useCallback(async () => {
-    if (backendOnline !== true) return
     const load = {}
     latestLoad.current = load
     setArchive((prev) => (prev.error ? NOT_LOADED : prev))
@@ -167,13 +166,18 @@ export function PigeonProvider({ children }) {
       players.forEach((p) => {
         playerMap[p.id] = p
       })
-      if (latestLoad.current === load) setArchive({ events, games, players: playerMap, loaded: true, error: null })
+      if (latestLoad.current !== load) return
+      const loaded = { events, games, players: playerMap, loaded: true, error: null }
+      setArchive(loaded)
+      // A tournament that is gone cannot stay chosen.
+      const names = [...events.map((e) => e.name), ...describeGames(loaded).map((g) => g.event)]
+      setActiveEvent((chosen) => (names.includes(chosen) ? chosen : null))
     } catch (err) {
       if (latestLoad.current !== load) return
       setArchive((prev) => (prev.loaded ? prev : { ...NOT_LOADED, error: err.message }))
       showToast(`Could not load your games: ${err.message}`)
     }
-  }, [backendOnline, showToast])
+  }, [showToast])
 
   useEffect(() => {
     if (['home', 'archive', 'profile'].includes(tab) && backendOnline) {
@@ -247,21 +251,30 @@ export function PigeonProvider({ children }) {
     changePhotos(() => [])
   }, [changePhotos, pendingImages])
 
+  const updateReviewGame = useCallback((id, patch) => {
+    setReviewGames((prev) => prev.map((g) => (g.id === id ? { ...g, ...patch } : g)))
+  }, [])
+
+  /**
+   * The server comes first: if it cannot be reached, the game stays in Review with every correction.
+   * `busy` is noted on the game, because somebody may leave Review and come back before this is done.
+   */
   const discardGame = useCallback(
     async (id) => {
       const game = gamesNow.current.find((g) => g.id === id)
-      if (!game) return // saved in the meantime
-      setReviewGames((prev) => prev.filter((g) => g.id !== id))
+      if (!game || game.busy) return // saved in the meantime, or about to be
+      updateReviewGame(id, { busy: 'discarding' })
       try {
-        const saved = []
-        if (game.draftId) saved.push(await discardUnlessSaved(game.draftId, browserApi))
-        if (game.backendGameId && !ON_PAGES) saved.push(await discardUnlessSaved(game.backendGameId, api))
-        if (saved.includes(true)) showToast('This game is already in your archive. You can delete it there.')
+        const savedThere = game.backendGameId && !ON_PAGES && (await api.discardGame(game.backendGameId))
+        const savedHere = game.draftId && (await browserApi.discardGame(game.draftId))
+        setReviewGames((prev) => prev.filter((g) => g.id !== id))
+        if (savedThere || savedHere) showToast('This game is already in your archive. You can delete it there.')
       } catch (err) {
-        showToast(err.message)
+        updateReviewGame(id, { busy: null })
+        showToast(`Could not discard the game: ${err.message}`)
       }
     },
-    [showToast]
+    [showToast, updateReviewGame]
   )
 
   /** Reads one photo and puts the game in the review queue. */
@@ -306,10 +319,6 @@ export function PigeonProvider({ children }) {
     const ids = pendingImages.filter(isWaiting).map((p) => p.id)
     if (await readInTurn(ids, (id) => photosNow.current.find((p) => p.id === id), read)) openTab('review')
   }, [pendingImages, patchPending, scan, discardGame, openTab])
-
-  const updateReviewGame = useCallback((id, patch) => {
-    setReviewGames((prev) => prev.map((g) => (g.id === id ? { ...g, ...patch } : g)))
-  }, [])
 
   // Corrections to the games in this browser survive a reload.
   useEffect(() => {
@@ -365,18 +374,26 @@ export function PigeonProvider({ children }) {
         showToast(`${open} move${open === 1 ? ' is' : 's are'} still open. Settle the red ones first.`)
         return
       }
-      await saveGame(g, api, (done) => {
-        if (done.backendGameId) seenGames.current.add(done.backendGameId)
-        updateReviewGame(g.id, done)
-      })
-      if (g.draftId && !ON_PAGES) await browserApi.deleteGame(g.draftId)
+      updateReviewGame(g.id, { busy: 'saving' })
+      try {
+        await saveGame(g, api, (done) => {
+          if (done.backendGameId) seenGames.current.add(done.backendGameId)
+          updateReviewGame(g.id, done)
+        })
+        if (g.draftId && !ON_PAGES) await browserApi.deleteGame(g.draftId)
+      } catch (err) {
+        updateReviewGame(g.id, { busy: null })
+        showToast(err.message)
+        return
+      }
       setReviewGames((prev) => prev.filter((other) => other.id !== g.id))
       setArchive(NOT_LOADED)
+      loadArchive() // the archive may be open already
       const corrected = g.moves.filter((m) => m.corrected).length
       const work = g.photo ? ` You corrected ${corrected} of ${g.moves.length} moves.` : ''
       showToast(`Saved to ${g.tournament || 'Unsorted'}.${work}`)
     },
-    [showToast, updateReviewGame]
+    [loadArchive, showToast, updateReviewGame]
   )
 
   const addReviewGame = useCallback(

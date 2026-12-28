@@ -50,7 +50,7 @@ async function request(path, options = {}) {
     } catch {
       /* plain text error */
     }
-    throw new Error(typeof detail === 'string' ? detail : JSON.stringify(detail))
+    throw Object.assign(new Error(typeof detail === 'string' ? detail : JSON.stringify(detail)), { status: response.status })
   }
 
   if (response.status === 204) return null // done, and nothing to say
@@ -90,6 +90,16 @@ const serverApi = {
   getGame: (id) => request(`/api/v1/games/${id}`),
   createGame: (body) => request('/api/v1/games', { method: 'POST', body: JSON.stringify(body) }),
   deleteGame: (id) => request(`/api/v1/games/${id}`, { method: 'DELETE' }),
+  /** For a game that is still being checked. If it is in the archive already, it stays there, and this says true. */
+  discardGame: async (id) => {
+    try {
+      await request(`/api/v1/games/${id}?unsaved_only=true`, { method: 'DELETE' })
+    } catch (error) {
+      if (error.status === 409) return true
+      if (error.status !== 404) throw error // 404: it was deleted somewhere else
+    }
+    return false
+  },
   getReview: (id) => request(`/api/v1/games/${id}/review`),
   updateMoves: (id, body) =>
     request(`/api/v1/games/${id}/moves`, { method: 'PATCH', body: JSON.stringify(body) }),

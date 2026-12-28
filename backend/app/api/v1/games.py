@@ -147,11 +147,14 @@ async def get_game(game_id: UUID, db: AsyncSession = Depends(get_db)):
 
 
 @router.delete("/games/{game_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_game(game_id: UUID, db: AsyncSession = Depends(get_db)):
+async def delete_game(game_id: UUID, unsaved_only: bool = False, db: AsyncSession = Depends(get_db)):
+    """With `unsaved_only`, a game that is in the archive already stays, and the answer is 409."""
     try:
-        await ReviewService(db).delete_game(game_id)
+        deleted = await ReviewService(db).delete_game(game_id, unsaved_only=unsaved_only)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
+    if not deleted:
+        raise HTTPException(status_code=409, detail="This game is saved already")
 
 
 @router.get("/games/{game_id}/pgn")

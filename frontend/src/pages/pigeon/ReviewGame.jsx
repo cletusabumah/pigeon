@@ -100,16 +100,15 @@ function Details({ game }) {
 }
 
 export default function ReviewGame({ game }) {
-  const { setMove, addMove, removeMove, saveReviewGame, discardGame, showToast } = usePigeon()
+  const { setMove, addMove, removeMove, saveReviewGame, discardGame } = usePigeon()
   const [part, setPart] = useState('moves')
   const [view, setView] = useState(game.photo ? 'photo' : 'board')
   const [open, setOpen] = useState(null) // the move whose editor is open
   const [jumps, setJumps] = useState(0) // so that "Go to move" also scrolls back to an open editor
-  const [saving, setSaving] = useState(false)
   const [asking, setAsking] = useState(false)
   const head = useRef(null)
   const panel = useRef(null)
-  const { moves, checking } = game
+  const { moves, checking, busy } = game
 
   const steps = useMemo(() => playThrough(moves.map((m) => m.san)), [moves])
   const at = open === null ? steps.length - 1 : Math.min(open + 1, steps.length - 1)
@@ -135,17 +134,6 @@ export default function ReviewGame({ game }) {
     setOpen(ply)
     return true
   })
-
-  async function save() {
-    setSaving(true)
-    try {
-      await saveReviewGame(game)
-    } catch (err) {
-      showToast(err.message)
-    } finally {
-      setSaving(false)
-    }
-  }
 
   return (
     <div className="review">
@@ -219,11 +207,11 @@ export default function ReviewGame({ game }) {
           </div>
         )}
         <div className="review-actions">
-          <button type="button" className="btn green" disabled={saving || checking} onClick={save}>
-            {saving ? 'Saving…' : 'Save to archive'}
+          <button type="button" className="btn green" disabled={busy || checking} onClick={() => saveReviewGame(game)}>
+            {busy === 'saving' ? 'Saving…' : 'Save to archive'}
           </button>
-          <button type="button" className="btn" disabled={saving} onClick={() => setAsking(true)}>
-            <Icon name="trash" /> Discard
+          <button type="button" className="btn" disabled={busy} onClick={() => setAsking(true)}>
+            {busy === 'discarding' ? <span className="spinner" /> : <Icon name="trash" />} Discard
           </button>
         </div>
       </section>
@@ -233,7 +221,10 @@ export default function ReviewGame({ game }) {
           title="Discard this game?"
           text={game.photo ? 'The photo and the moves are deleted. You cannot get them back.' : 'The moves are deleted. You cannot get them back.'}
           action="Discard"
-          onConfirm={() => discardGame(game.id)}
+          onConfirm={() => {
+            setAsking(false)
+            discardGame(game.id)
+          }}
           onClose={() => setAsking(false)}
         />
       )}

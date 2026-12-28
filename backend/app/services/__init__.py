@@ -3,9 +3,9 @@ import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
-from sqlalchemy import delete, or_, select
+from sqlalchemy import delete, exists, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import aliased, selectinload
 
 from app.config import settings
 from app.models import (
@@ -228,7 +228,7 @@ class ReviewService:
         )
 
     async def update_moves(self, game_id: uuid.UUID, payload: ReviewUpdateRequest) -> GameReviewResponse:
-        game = await self._load_game(game_id)
+        game = await self._load_game(game_id, lock=True)
         if game is None:
             raise ValueError(f"Game {game_id} not found")
 
@@ -294,7 +294,7 @@ class ReviewService:
         return await self.get_game_for_review(game_id)
 
     async def verify_game(self, game_id: uuid.UUID) -> GameReviewResponse:
-        game = await self._load_game(game_id)
+        game = await self._load_game(game_id, lock=True)
         if game is None:
             raise ValueError(f"Game {game_id} not found")
 
@@ -321,14 +321,16 @@ class ReviewService:
         await self.db.commit()
         return await self.get_game_for_review(game_id)
 
-    async def delete_game(self, game_id: uuid.UUID) -> None:
+    async def delete_game(self, game_id: uuid.UUID, *, unsaved_only: bool = False) -> bool:
         """Delete a game for good, with all that only this game had: moves, photos, players and tournament.
 
-        A player with a federation ID stays.
+        A player with a federation ID stays. With `unsaved_only`, so does a verified game, and this returns False.
         """
-        game = await self._load_game(game_id)
+        game = await self._load_game(game_id, lock=True)
         if game is None:
             raise ValueError(f"Game {game_id} not found")
+        if unsaved_only and game.status == GameStatus.VERIFIED:
+            return False
 
         photos = [Path(upload.storage_path) for upload in game.uploads]
         players = {game.white_player, game.black_player} - {None}
@@ -342,14 +344,21 @@ class ReviewService:
             has_id = player.uscf_id or player.fide_id
             if not has_id and (await self.db.execute(others.limit(1))).first() is None:
                 await self.db.delete(player)
-        # Saving gives every game an event of its own, so a tournament is all events of one name.
-        its_games = select(Game.id).join(Event).where(Event.name == tournament)
-        if tournament and (await self.db.execute(its_games.limit(1))).first() is None:
-            await self.db.execute(delete(Event).where(Event.name == tournament))
+        if tournament:
+            await self._delete_tournament_without_games(tournament)
         await self.db.commit()
         # Last, so that no photo is gone while its game is still there.
         for photo in photos:
             photo.unlink(missing_ok=True)
+        return True
+
+    async def _delete_tournament_without_games(self, name: str) -> None:
+        """Saving gives every game an event of its own, so a tournament is all events of one name."""
+        # When its last two games are deleted at once, the second one waits here until the first one is gone.
+        await self.db.execute(select(Event.id).where(Event.name == name).order_by(Event.id).with_for_update())
+        its_events = aliased(Event)
+        has_games = exists().where(Game.event_id == its_events.id, its_events.name == name)
+        await self.db.execute(delete(Event).where(Event.name == name, ~has_games))
 
     async def get_pgn_export(self, game_id: uuid.UUID) -> tuple[str, str]:
         """Return PGN text and a suggested download filename for a verified game."""
@@ -360,7 +369,11 @@ class ReviewService:
             raise ValueError("PGN not available — verify the game first")
         return game.pgn, f"pigeon-{game_id}.pgn"
 
-    async def _load_game(self, game_id: uuid.UUID) -> Game | None:
+    async def _load_game(self, game_id: uuid.UUID, *, lock: bool = False) -> Game | None:
+        """With `lock`, nobody else can change or delete the game until this request is done."""
+        if lock:
+            # A write that changes nothing. SELECT … FOR UPDATE would not lock anything in SQLite.
+            await self.db.execute(update(Game).where(Game.id == game_id).values(status=Game.status))
         result = await self.db.execute(
             select(Game)
             .where(Game.id == game_id)

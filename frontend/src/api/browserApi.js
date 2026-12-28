@@ -48,6 +48,29 @@ const get = (store, id) => run(store, 'readonly', (s) => s.get(id))
 const put = (store, value) => run(store, 'readwrite', (s) => s.put(value))
 const remove = (store, id) => run(store, 'readwrite', (s) => s.delete(id))
 
+/**
+ * Runs several steps in one transaction: either all of them happen or none, and no other tab gets in between.
+ * `steps` may wait only for what it asks for. Otherwise the browser ends the transaction too early.
+ */
+async function atOnce(steps) {
+  const db = await database()
+  const transaction = db.transaction(['games', 'events', 'photos'], 'readwrite')
+  const finished = new Promise((resolve, reject) => {
+    transaction.oncomplete = resolve
+    transaction.onabort = () => reject(transaction.error || new Error('Could not save in this browser.'))
+  })
+  const ask = (store, action) =>
+    new Promise((resolve) => {
+      const request = action(transaction.objectStore(store))
+      request.onsuccess = () => resolve(request.result)
+    })
+  const work = steps(ask).catch((error) => {
+    transaction.abort()
+    throw error
+  })
+  return (await Promise.all([work, finished]))[0]
+}
+
 /** Reads and writes in one transaction, so that two changes at once cannot undo each other. */
 const change = (id, edit) =>
   run('games', 'readwrite', (s) => {
@@ -79,10 +102,21 @@ async function readWithClaude(photo, onProgress) {
 const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10)
 const newest = (a, b) => b.created_at.localeCompare(a.created_at)
 
-async function newGame(fields = {}) {
-  const game = { id: newId(), status: 'needs_review', created_at: new Date().toISOString(), result: '*', pgn: null, ...fields }
+const blankGame = (fields) => ({ id: newId(), status: 'needs_review', created_at: new Date().toISOString(), result: '*', pgn: null, ...fields })
+const blankEvent = (name) => ({ id: newId(), name, created_at: new Date().toISOString() })
+
+async function newGame(fields) {
+  const game = blankGame(fields)
   await put('games', game)
   return game
+}
+
+/** Its photo goes too, and its tournament if no other game is in there. */
+async function erase(game, ask) {
+  await ask('games', (s) => s.delete(game.id))
+  if (game.photo_id) await ask('photos', (s) => s.delete(game.photo_id))
+  const left = { events: await ask('events', (s) => s.getAll()), games: await ask('games', (s) => s.getAll()) }
+  for (const event of emptiedBy(game, left)) await ask('events', (s) => s.delete(event.id))
 }
 
 export const browserApi = {
@@ -93,7 +127,7 @@ export const browserApi = {
 
   listEvents: async () => (await all('events')).sort(newest),
   async createEvent({ name }) {
-    const event = { id: newId(), name, created_at: new Date().toISOString() }
+    const event = blankEvent(name)
     await put('events', event)
     return event
   },
@@ -107,17 +141,20 @@ export const browserApi = {
   async listGames({ game_status: status } = {}) {
     return (await all('games')).filter((g) => !status || g.status === status).sort(newest)
   },
-  getGame: (id) => get('games', id),
   createGame: newGame,
-  /** Its photo goes too, and its tournament if no other game is in there. */
-  async deleteGame(id) {
-    const game = await get('games', id)
-    if (!game) return
-    await remove('games', id)
-    if (game.photo_id) await remove('photos', game.photo_id)
-    // Asked only now, because another game may be deleted at the same time.
-    for (const event of emptiedBy(game, { events: await all('events'), games: await all('games') })) await remove('events', event.id)
-  },
+  deleteGame: (id) =>
+    atOnce(async (ask) => {
+      const game = await ask('games', (s) => s.get(id))
+      if (game) await erase(game, ask)
+    }),
+  /** For a game that is still being checked. If another tab has saved it, it stays there, and this says true. */
+  discardGame: (id) =>
+    atOnce(async (ask) => {
+      const game = await ask('games', (s) => s.get(id))
+      const saved = game?.status === 'verified'
+      if (game && !saved) await erase(game, ask)
+      return saved
+    }),
 
   async upload(photo) {
     const id = newId()
@@ -146,40 +183,48 @@ export const browserApi = {
   /** Keeps unfinished corrections, because phones often reload a page after switching apps. */
   saveDraft: (id, draft) => change(id, (game) => (game.status === 'needs_review' ? { ...game, draft } : game)),
 
-  async updateMoves(id, body) {
-    const eventName = body.event_name?.trim()
-    const known = (await all('events')).find((e) => e.name.toLowerCase() === eventName?.toLowerCase())
-    const event = known ?? (eventName ? await browserApi.createEvent({ name: eventName }) : null)
-    await change(id, (game) => ({
-      ...game,
-      event_id: event?.id ?? null,
-      white_player_id: body.white_name?.trim() || null,
-      black_player_id: body.black_name?.trim() || null,
-      round: body.round,
-      board: body.board,
-      section: body.section,
-      date: body.date,
-      result: body.result,
-      sans: body.moves.map((m) => m.san),
-    }))
-  },
+  updateMoves: (id, body) =>
+    atOnce(async (ask) => {
+      const name = body.event_name?.trim()
+      const known = (await ask('events', (s) => s.getAll())).find((e) => e.name.toLowerCase() === name?.toLowerCase())
+      const event = known ?? (name ? blankEvent(name) : null)
+      if (event && !known) await ask('events', (s) => s.put(event))
+      // If another tab has discarded it in the meantime, saving brings it back, only without the photo.
+      const game = (await ask('games', (s) => s.get(id))) ?? blankGame({ id })
+      const changed = {
+        ...game,
+        event_id: event?.id ?? null,
+        white_player_id: body.white_name?.trim() || null,
+        black_player_id: body.black_name?.trim() || null,
+        round: body.round,
+        board: body.board,
+        section: body.section,
+        date: body.date,
+        result: body.result,
+        sans: body.moves.map((m) => m.san),
+      }
+      await ask('games', (s) => s.put(changed))
+    }),
   async verifyGame(id) {
-    const game = await get('games', id)
-    const event = game.event_id && (await get('events', game.event_id))
-    const chess = new Chess()
-    game.sans.forEach((san) => chess.move(san)) // throws if a move is not legal
-    const pgn = gameToPgn({
-      tournament: event?.name,
-      date: game.date,
-      round: game.round,
-      board: game.board,
-      section: game.section,
-      white: game.white_player_id,
-      black: game.black_player_id,
-      result: game.result,
-      moves: chess.history().map((san) => ({ san })),
+    await atOnce(async (ask) => {
+      const game = await ask('games', (s) => s.get(id))
+      if (!game) throw new Error('This game was just discarded in another tab. Save it again to keep it.')
+      const event = game.event_id && (await ask('events', (s) => s.get(game.event_id)))
+      const chess = new Chess()
+      game.sans.forEach((san) => chess.move(san)) // throws if a move is not legal
+      const pgn = gameToPgn({
+        tournament: event?.name,
+        date: game.date,
+        round: game.round,
+        board: game.board,
+        section: game.section,
+        white: game.white_player_id,
+        black: game.black_player_id,
+        result: game.result,
+        moves: chess.history().map((san) => ({ san })),
+      })
+      await ask('games', (s) => s.put({ ...game, status: 'verified', pgn, draft: undefined, sans: undefined }))
     })
-    await change(id, (current) => ({ ...current, status: 'verified', pgn, draft: undefined, sans: undefined }))
     // Ask the browser not to clear these games when it runs low on space.
     navigator.storage?.persist?.()
   },

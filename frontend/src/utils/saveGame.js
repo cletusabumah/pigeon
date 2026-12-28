@@ -29,13 +29,3 @@ export async function saveGame(game, api, update) {
   })
   await api.verifyGame(id)
 }
-
-/**
- * Deletes a game that is still being checked. It can be in the archive already: when the answer to saving it got
- * lost, or when another tab saved it. Then it stays there, and this says true.
- */
-export async function discardUnlessSaved(id, api) {
-  if ((await api.getGame(id))?.status === 'verified') return true
-  await api.deleteGame(id)
-  return false
-}
