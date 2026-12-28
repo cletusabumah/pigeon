@@ -129,7 +129,7 @@ export default function ReviewTab() {
           </div>
         )}
         <div className="pigeon-empty">
-          {opening && backendOnline !== false
+          {opening
             ? 'Opening your games…'
             : 'No games queued for review. Scan photos or paste a PGN first.'}
         </div>

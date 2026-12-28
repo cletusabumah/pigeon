@@ -1,6 +1,7 @@
 /**
  * The calls of the server API in client.js, answered from this browser's own storage.
- * Used on GitHub Pages, where there is no server to keep games on.
+ * Used on GitHub Pages, where there is no server to keep games on. With the backend, it keeps
+ * the games that were read or pasted here until they are saved.
  */
 import { Chess } from 'chess.js'
 import { PROVIDER, SCAN_URL, USES_SCAN_SERVICE } from '../config'
@@ -133,7 +134,8 @@ export const browserApi = {
   async getReview(id) {
     const { draft, photo_id: photo } = await get('games', id)
     const stored = photo && (await get('photos', photo))
-    return { game_id: id, draft, scoresheet_url: stored ? URL.createObjectURL(asPhoto(stored.bytes)) : null }
+    const file = stored ? asPhoto(stored.bytes) : null
+    return { game_id: id, draft, file, scoresheet_url: file && URL.createObjectURL(file) }
   },
   /** Keeps unfinished corrections, because phones often reload a page after switching apps. */
   saveDraft: (id, draft) => change(id, (game) => (game.status === 'needs_review' ? { ...game, draft } : game)),

@@ -4,6 +4,7 @@ import ScanCodeField from '../../components/ScanCodeField'
 import { ON_PAGES, USES_SCAN_SERVICE } from '../../config'
 import { usePigeon } from '../../context/PigeonContext'
 import { aboutReader } from '../../scan/readers'
+import { isWaiting } from '../../scan/queue'
 import { pgnToLocalGame } from '../../utils/chessMoves'
 
 const STATUS = {
@@ -31,19 +32,23 @@ export default function ScanTab() {
   const [pgnPaste, setPgnPaste] = useState('')
 
   const processing = pendingImages.find((p) => p.status === 'processing')
-  const waiting = pendingImages.filter((p) => p.status === 'pending' || p.status === 'failed')
+  const waiting = pendingImages.filter(isWaiting)
   const needsCode = USES_SCAN_SERVICE && (!getScanCode() || pendingImages.some((p) => p.errorCode === 'access'))
 
-  function addPgn() {
+  async function addPgn() {
     if (!pgnPaste.trim()) return
     const parsed = pgnToLocalGame(pgnPaste)
     if (!parsed) {
       showToast('Could not parse that PGN')
       return
     }
-    addReviewGame(parsed)
-    setPgnPaste('')
-    showToast('PGN added to review queue')
+    try {
+      await addReviewGame(parsed)
+      setPgnPaste('')
+      showToast('PGN added to review queue')
+    } catch (err) {
+      showToast(err.message)
+    }
   }
 
   return (
