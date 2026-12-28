@@ -30,7 +30,7 @@ function Explanation({ move }) {
     </>
   )
   if (move.status === 'problem') return say(illegal ? '.' : ', but that does not settle it.', 'Which move is on the sheet?')
-  if (corrected && move.ink && move.status === 'unsure') return say(illegal ? `. ${move.san} seems likely.` : `, but ${move.san} seems likelier here.`, 'Compare it with the photo.')
+  if (corrected && move.ink && move.status === 'unsure') return say(illegal ? `. ${move.san} seems likely.` : `, but ${move.san} seems more likely here.`, 'Compare it with the photo.')
   if (corrected) return say(`${illegal ? '.' : ', but'} ${move.san} is what fits the rest of the game.`)
   if (move.status === 'unsure') return say('. That is possible, but compare it with the photo.')
   return say('.')

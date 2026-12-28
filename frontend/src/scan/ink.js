@@ -13,7 +13,7 @@ export const LETTERS = 'KQRBNabcdefgh123456789xO-='
 export const CLASSES = LETTERS.length + 1
 const NUMBER = Object.fromEntries([...LETTERS].map((letter, i) => [letter, i + 1]))
 
-// Probabilities are kept as bytes, as -ln(p) in steps of 1/20, relative to the likeliest
+// Probabilities are kept as bytes, as -ln(p) in steps of 1/20, relative to the most likely
 // character of the slice. That is 100 KB for a whole sheet and loses nothing that matters.
 const FINE = 20
 const CHANCE = Float64Array.from({ length: 256 }, (_, i) => Math.exp(-i / FINE))
