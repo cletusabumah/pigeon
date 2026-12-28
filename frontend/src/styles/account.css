@@ -22,6 +22,21 @@
   display: none;
 }
 
+/* The player on the left, and everything else next to it. On a phone the results come first. */
+@media (min-width: 900px) {
+  .profile {
+    grid-template-rows: auto 1fr;
+  }
+
+  .profile > .side {
+    grid-column: 2;
+  }
+
+  .profile > .player-side {
+    grid-area: 1 / 1 / span 2;
+  }
+}
+
 .account {
   display: flex;
   flex-wrap: wrap;

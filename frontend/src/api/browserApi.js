@@ -8,7 +8,12 @@ import { PROVIDER, SCAN_URL, USES_SCAN_SERVICE } from '../config'
 import { readHere } from '../scan/readHere'
 import { readSheet, toCells } from '../scan/readSheet'
 import { BLANK_SHEET, gameToPgn } from '../utils/chessMoves'
+import { emptiedBy } from '../utils/games'
+import { madeAt, newId } from '../utils/ids'
+import { tellOtherTabs } from '../utils/otherTabs'
+import { changedElsewhere, learn, versionOf } from '../utils/saveGame'
 
+const DAY = 24 * 60 * 60 * 1000
 const CODE_KEY = 'pigeon_scan_code'
 export function getScanCode() {
   try {
@@ -19,41 +24,65 @@ export function getScanCode() {
 }
 export const setScanCode = (code) => localStorage.setItem(CODE_KEY, code.trim())
 
+const STORES = ['games', 'events', 'photos']
+
 let opening
 function database() {
-  opening ??= new Promise((resolve, reject) => {
-    const request = indexedDB.open('pigeon', 1)
-    request.onupgradeneeded = () => {
-      for (const store of ['games', 'events', 'photos']) request.result.createObjectStore(store, { keyPath: 'id' })
-    }
-    request.onsuccess = () => resolve(request.result)
-    request.onerror = () => reject(new Error('This browser will not let Pigeon store games.'))
-  })
+  if (!opening) {
+    opening = new Promise((resolve, reject) => {
+      const request = indexedDB.open('pigeon', 1)
+      request.onupgradeneeded = () => STORES.forEach((store) => request.result.createObjectStore(store, { keyPath: 'id' }))
+      request.onsuccess = () => {
+        request.result.onclose = () => (opening = null)
+        resolve(request.result)
+      }
+      request.onerror = () => reject(new Error('This browser will not let Pigeon store games.'))
+    })
+    opening.catch(() => (opening = null)) // the next call tries again
+  }
   return opening
 }
 
-/** Runs one transaction and resolves with the result of the request that `action` returns. */
-async function run(store, mode, action) {
-  const db = await database()
-  return new Promise((resolve, reject) => {
-    const transaction = db.transaction(store, mode)
-    const request = action(transaction.objectStore(store))
-    transaction.oncomplete = () => resolve(request.result)
+async function runOnce(steps, mode) {
+  const transaction = (await database()).transaction(STORES, mode)
+  const finished = new Promise((resolve, reject) => {
+    transaction.oncomplete = resolve
     transaction.onabort = () => reject(transaction.error || new Error('Could not save in this browser.'))
   })
-}
-const all = (store) => run(store, 'readonly', (s) => s.getAll())
-const get = (store, id) => run(store, 'readonly', (s) => s.get(id))
-const put = (store, value) => run(store, 'readwrite', (s) => s.put(value))
-const remove = (store, id) => run(store, 'readwrite', (s) => s.delete(id))
-
-/** Reads and writes in one transaction, so that two changes at once cannot undo each other. */
-const change = (id, edit) =>
-  run('games', 'readwrite', (s) => {
-    const request = s.get(id)
-    request.onsuccess = () => request.result && s.put(edit(request.result))
-    return request
+  const ask = (store, action) =>
+    new Promise((resolve) => {
+      const request = action(transaction.objectStore(store))
+      request.onsuccess = () => resolve(request.result)
+    })
+  const work = steps(ask).catch((error) => {
+    transaction.abort()
+    throw error
   })
+  return (await Promise.all([work, finished]))[0]
+}
+
+/**
+ * Runs several steps in one transaction: either all of them happen or none, and no other tab gets in between.
+ * `steps` may wait only for what it asks for. Otherwise the browser ends the transaction too early.
+ */
+async function atOnce(steps, mode = 'readwrite') {
+  const result = await runOnce(steps, mode).catch((error) => {
+    if (error.name === 'QuotaExceededError') throw new Error('There is no room left for this. Free some space on this device.')
+    if (!['InvalidStateError', 'UnknownError'].includes(error.name)) throw error
+    // Phones sometimes cut the connection of a page that was in the background. A new one works.
+    opening = null
+    return runOnce(steps, mode)
+  })
+  if (mode === 'readwrite') tellOtherTabs()
+  return result
+}
+
+const all = (store) => atOnce((ask) => ask(store, (s) => s.getAll()), 'readonly')
+
+const findGame = (ask, id) => ask('games', (s) => s.get(id))
+
+/** Whether a game still waits in Review, in a version that a tab has seen or made. For `known`, see saveGame.js. */
+const isUpToDate = (game, known) => game?.status === 'needs_review' && known.versions.includes(versionOf(game.draft))
 
 // Photos are kept as plain bytes: Safari cannot store a Blob in private browsing.
 const asPhoto = (bytes) => new Blob([bytes], { type: 'image/jpeg' })
@@ -75,13 +104,18 @@ async function readWithClaude(photo, onProgress) {
   }
 }
 
-const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 10)
 const newest = (a, b) => b.created_at.localeCompare(a.created_at)
 
-async function newGame(fields = {}) {
-  const game = { id: newId(), status: 'needs_review', created_at: new Date().toISOString(), result: '*', pgn: null, ...fields }
-  await put('games', game)
-  return game
+/** A game that waits in Review. Its `draft` is what the review screen shows. */
+const blankGame = (fields) => ({ id: newId(), status: 'needs_review', created_at: new Date().toISOString(), result: '*', pgn: null, ...fields })
+const blankEvent = (name) => ({ id: newId(), name, created_at: new Date().toISOString() })
+
+/** Its photo goes too, and its tournament if no other game is in there. */
+async function erase(game, ask) {
+  await ask('games', (s) => s.delete(game.id))
+  if (game.photo_id) await ask('photos', (s) => s.delete(game.photo_id))
+  const left = { events: await ask('events', (s) => s.getAll()), games: await ask('games', (s) => s.getAll()) }
+  for (const event of emptiedBy(game, left)) await ask('events', (s) => s.delete(event.id))
 }
 
 export const browserApi = {
@@ -92,8 +126,8 @@ export const browserApi = {
 
   listEvents: async () => (await all('events')).sort(newest),
   async createEvent({ name }) {
-    const event = { id: newId(), name, created_at: new Date().toISOString() }
-    await put('events', event)
+    const event = blankEvent(name)
+    await atOnce((ask) => ask('events', (s) => s.put(event)))
     return event
   },
 
@@ -106,76 +140,108 @@ export const browserApi = {
   async listGames({ game_status: status } = {}) {
     return (await all('games')).filter((g) => !status || g.status === status).sort(newest)
   },
-  createGame: newGame,
-  async discardGame(id) {
-    const { photo_id: photo } = (await get('games', id)) ?? {}
-    await remove('games', id)
-    if (photo) await remove('photos', photo)
+  getGame: (id) => atOnce((ask) => findGame(ask, id), 'readonly'),
+  /** Another tab may have stored the same one just before. Then that one stays. */
+  createGame: (fields) =>
+    atOnce(async (ask) => {
+      const game = blankGame(fields)
+      const known = await findGame(ask, game.id)
+      if (!known) await ask('games', (s) => s.put(game))
+      return known ?? game
+    }),
+  /** With what a tab has `known`, a game stays if another tab has corrected or sent it since. @returns whether it is gone */
+  deleteGame: (id, known) =>
+    atOnce(async (ask) => {
+      const game = await findGame(ask, id)
+      if (known && game && !(isUpToDate(game, known) && learn(known, game) === known)) return false
+      if (game) await erase(game, ask)
+      return true
+    }),
+  /** For a game that is still being checked. If another tab has saved it, it stays there, and this says true. */
+  discardGame: (id) =>
+    atOnce(async (ask) => {
+      const game = await findGame(ask, id)
+      const saved = game?.status === 'verified'
+      if (game && !saved) await erase(game, ask)
+      return saved
+    }),
+
+  /** Stores a photo together with what was read from it. So if it cannot be read, or Pigeon is closed, nothing stays behind. */
+  async readPhoto(photo, { onProgress } = {}) {
+    await database() // it would be a pity to find out only after the reading
+    const draft = USES_SCAN_SERVICE
+      ? await readWithClaude(photo, onProgress)
+      : { ...BLANK_SHEET, moves: await readHere(photo, { onProgress }) }
+    const bytes = await photo.arrayBuffer()
+    const game = blankGame({ photo_id: newId(), draft })
+    await atOnce(async (ask) => {
+      await ask('photos', (s) => s.put({ id: game.photo_id, bytes }))
+      await ask('games', (s) => s.put(game))
+    })
+    return game.id
   },
 
-  async upload(photo) {
-    const id = newId()
-    await put('photos', { id, bytes: await photo.arrayBuffer() })
-    return { id }
-  },
-  async processUpload(id, { onProgress } = {}) {
-    try {
-      const photo = asPhoto((await get('photos', id)).bytes)
-      const draft = USES_SCAN_SERVICE
-        ? await readWithClaude(photo, onProgress)
-        : { ...BLANK_SHEET, moves: await readHere(photo, { onProgress }) }
-      return { id, game_id: (await newGame({ photo_id: id, draft })).id }
-    } catch (error) {
-      await remove('photos', id)
-      throw error
-    }
-  },
+  /** Earlier versions stored a photo first. It stayed behind if Pigeon was closed before the photo was read. */
+  removeStrayPhotos: () =>
+    atOnce(async (ask) => {
+      const used = new Set((await ask('games', (s) => s.getAll())).map((g) => g.photo_id))
+      const ids = await ask('photos', (s) => s.getAllKeys())
+      const stray = ids.filter((id) => !used.has(id) && madeAt(id) < Date.now() - DAY)
+      for (const id of stray) await ask('photos', (s) => s.delete(id))
+    }),
 
   async getReview(id) {
-    const { draft, photo_id: photo } = await get('games', id)
-    const stored = photo && (await get('photos', photo))
-    const file = stored ? asPhoto(stored.bytes) : null
-    return { game_id: id, draft, file, scoresheet_url: file && URL.createObjectURL(file) }
+    const [game, photo] = await atOnce(async (ask) => {
+      const found = await findGame(ask, id)
+      return [found, found?.photo_id && (await ask('photos', (s) => s.get(found.photo_id)))]
+    }, 'readonly')
+    if (!game) throw new Error('This game is not here any more.')
+    const { draft, remote, sent, photo_url: url } = game
+    const file = photo ? asPhoto(photo.bytes) : null
+    return { game_id: id, draft, remote, sent, file, scoresheet_url: file ? URL.createObjectURL(file) : url }
   },
   /** Keeps unfinished corrections, because phones often reload a page after switching apps. */
-  saveDraft: (id, draft) => change(id, (game) => (game.status === 'needs_review' ? { ...game, draft } : game)),
+  saveDraft: (id, draft, known) =>
+    atOnce(async (ask) => {
+      const game = await findGame(ask, id)
+      if (!isUpToDate(game, known)) throw changedElsewhere()
+      await ask('games', (s) => s.put({ ...game, draft }))
+    }),
+  /** Notes what is on its way to the server. @returns all that was sent so far, or nothing if another tab has changed the game */
+  noteSent: (id, known) =>
+    atOnce(async (ask) => {
+      const game = await findGame(ask, id)
+      if (!isUpToDate(game, known)) return null
+      const sent = [...new Set([...(game.sent ?? []), ...known.sent])]
+      await ask('games', (s) => s.put({ ...game, sent }))
+      return sent
+    }),
 
-  async updateMoves(id, body) {
-    const eventName = body.event_name?.trim()
-    const known = (await all('events')).find((e) => e.name.toLowerCase() === eventName?.toLowerCase())
-    const event = known ?? (eventName ? await browserApi.createEvent({ name: eventName }) : null)
-    await change(id, (game) => ({
-      ...game,
-      event_id: event?.id ?? null,
-      white_player_id: body.white_name?.trim() || null,
-      black_player_id: body.black_name?.trim() || null,
-      round: body.round,
-      board: body.board,
-      section: body.section,
-      date: body.date,
-      result: body.result,
-      sans: body.moves.map((m) => m.san),
-    }))
-  },
-  async verifyGame(id) {
-    const game = await get('games', id)
-    const event = game.event_id && (await get('events', game.event_id))
+  /** In one step, so that a tab closed in the middle of it leaves no half saved game. */
+  async archiveGame(id, { moves, event_name: name, white_name: white, black_name: black, ...sheet }, known) {
     const chess = new Chess()
-    game.sans.forEach((san) => chess.move(san)) // throws if a move is not legal
-    const pgn = gameToPgn({
-      tournament: event?.name,
-      date: game.date,
-      round: game.round,
-      board: game.board,
-      section: game.section,
-      white: game.white_player_id,
-      black: game.black_player_id,
-      result: game.result,
-      moves: chess.history().map((san) => ({ san })),
+    moves.forEach((san) => chess.move(san)) // throws if a move is not legal
+    const played = chess.history().map((san) => ({ san }))
+    await atOnce(async (ask) => {
+      const game = await findGame(ask, id)
+      if (known && !isUpToDate(game, known)) throw changedElsewhere()
+      const same = (await ask('events', (s) => s.getAll())).find((e) => e.name.toLowerCase() === name?.toLowerCase())
+      const event = same ?? (name ? blankEvent(name) : null)
+      if (event && !same) await ask('events', (s) => s.put(event))
+      const saved = {
+        ...(game ?? blankGame({ id })), // there is none if it could not be stored before
+        ...sheet,
+        status: 'verified',
+        draft: undefined,
+        event_id: event?.id ?? null,
+        white_player_id: white,
+        black_player_id: black,
+        pgn: gameToPgn({ ...sheet, white, black, tournament: event?.name, moves: played }),
+      }
+      await ask('games', (s) => s.put(saved))
     })
-    await change(id, (current) => ({ ...current, status: 'verified', pgn, draft: undefined, sans: undefined }))
     // Ask the browser not to clear these games when it runs low on space.
     navigator.storage?.persist?.()
   },
-  exportPgn: async (id) => (await get('games', id)).pgn,
+  exportPgn: async (id) => (await browserApi.getGame(id)).pgn,
 }

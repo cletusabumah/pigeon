@@ -1,13 +1,30 @@
 import { Chess } from 'chess.js'
+import { POINTS } from './games.js'
 
 // Below this, the backend's reader was guessing (see docs/what_we_learned.md, week 3).
 const LOW_CONFIDENCE = 0.6
 
 export const BLANK_SHEET = { tournament: '', section: '', round: '', board: '', date: '', white: '', black: '', result: '*' }
 
+/** A result as PGNs have it. Some programs and sheets write a draw in other ways. */
+function resultOf(text) {
+  const result = text?.trim()
+  if (/^(1\/2|½|0[.,]5)/.test(result)) return '1/2-1/2'
+  return POINTS[result] ? result : '*'
+}
+
+/** The date in a PGN as 2026-12-28. Some programs leave out the zeros. Empty if there is no such day, or only the year is known. */
+function dayOf(text) {
+  const parts = text?.match(/^([1-9]\d{3})\D(\d\d?)\D(\d\d?)$/)
+  if (!parts) return ''
+  const date = parts.slice(1).map((n) => n.padStart(2, '0')).join('-')
+  const time = Date.parse(date)
+  return !Number.isNaN(time) && new Date(time).toISOString().startsWith(date) ? date : ''
+}
+
 /** A scanned game as the review screen uses it; its moves still have to be checked. */
 export function reviewToLocalGame(review) {
-  const game = { id: review.game_id, backendGameId: review.game_id, photo: review.scoresheet_url }
+  const game = { id: review.game_id, photo: review.scoresheet_url }
   if (review.draft) return { ...review.draft, ...game }
   const moves = review.moves
     .flatMap((pair) => [pair.white, pair.black])
@@ -25,7 +42,7 @@ export function reviewToLocalGame(review) {
     section: review.header.section?.value || '',
     white: review.header.white?.value || '',
     black: review.header.black?.value || '',
-    result: review.header.result?.value || '*',
+    result: resultOf(review.header.result?.value),
     moves,
   }
 }
@@ -52,11 +69,11 @@ export function pgnToLocalGame(pgnText) {
     const known = (value) => (value && !value.includes('?') ? value : '')
     return {
       tournament: known(headers.Event),
-      date: known(headers.Date).replace(/\./g, '-'),
+      date: dayOf(headers.Date),
       round: known(headers.Round),
       white: known(headers.White),
       black: known(headers.Black),
-      result: headers.Result || '*',
+      result: resultOf(headers.Result),
       board: known(headers.Board),
       section: known(headers.Section),
       moves: history.map((san) => ({ raw: san, san, status: 'ok', suggestions: [] })),

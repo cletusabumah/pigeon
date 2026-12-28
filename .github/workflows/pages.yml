@@ -36,7 +36,7 @@ jobs:
     - name: Build for the address this repository is published at
       run: npm run build:pages -- --base="${{ steps.pages.outputs.base_path }}/"
       env:
-        VITE_OCR_PROVIDER: ${{ vars.OCR_PROVIDER }} # not set: our own reader
+        VITE_OCR_PROVIDER: ${{ vars.OCR_PROVIDER }} # not set: the app's own reader
         VITE_SCAN_URL: ${{ vars.SCAN_URL }}
     - name: Add a compressed copy of the reader's runtime (see readHere.worker.js)
       run: gzip --best --keep dist/assets/*.wasm

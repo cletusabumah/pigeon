@@ -6,6 +6,7 @@ import MoveEditor from '../../components/MoveEditor'
 import ScoresheetPhoto from '../../components/ScoresheetPhoto'
 import Tabs from '../../components/Tabs'
 import { usePigeon } from '../../context/PigeonContext'
+import { plural } from '../../utils/games'
 import { playThrough } from '../../utils/position'
 import { useArrowKeys } from '../../utils/useArrowKeys'
 
@@ -17,7 +18,6 @@ const RESULTS = [
 ]
 const isMarked = (m) => m.status === 'fixed' || m.status === 'unsure'
 const moveNumber = (ply) => Math.floor(ply / 2) + 1
-const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`
 
 /** The sign behind a move: [icon, words for people who cannot see it]. */
 function signFor(move) {
@@ -69,20 +69,20 @@ function Checks({ moves, checking, onGo }) {
 }
 
 function Details({ game }) {
-  const { updateReviewGame } = usePigeon()
+  const { correctGame } = usePigeon()
   const field = (key, label, options) => (
     <label className="field">
       <span>{label}</span>
-      <input type="text" value={game[key] || ''} onChange={(e) => updateReviewGame(game.id, { [key]: e.target.value })} {...options} />
+      <input type="text" maxLength={255} value={game[key] || ''} onChange={(e) => correctGame(game, { [key]: e.target.value })} {...options} />
     </label>
   )
   return (
-    <div className="panel-body details">
+    <div className="panel-body details" inert={Boolean(game.busy)}>
       {field('white', 'White')}
       {field('black', 'Black')}
       <label className="field">
         <span>Result</span>
-        <select value={game.result} onChange={(e) => updateReviewGame(game.id, { result: e.target.value })}>
+        <select value={game.result} onChange={(e) => correctGame(game, { result: e.target.value })}>
           {RESULTS.map(([value, label]) => (
             <option key={value} value={value}>
               {label}
@@ -90,26 +90,26 @@ function Details({ game }) {
           ))}
         </select>
       </label>
-      {field('date', 'Date', { type: 'date' })}
+      {field('date', 'Date', { type: 'date', max: '9999-12-31' })}
       {field('tournament', 'Tournament')}
-      {field('section', 'Section', { placeholder: 'Open, U1800…' })}
-      {field('round', 'Round', { inputMode: 'numeric' })}
-      {field('board', 'Board', { inputMode: 'numeric' })}
+      {field('section', 'Section', { placeholder: 'Open, U1800…', maxLength: 100 })}
+      {field('round', 'Round', { inputMode: 'numeric', maxLength: 5 })}
+      {field('board', 'Board', { inputMode: 'numeric', maxLength: 5 })}
     </div>
   )
 }
 
 export default function ReviewGame({ game }) {
-  const { setMove, addMove, removeMove, saveReviewGame, discardGame, showToast } = usePigeon()
+  const { setMove, addMove, removeMove, saveReviewGame, discardGame } = usePigeon()
   const [part, setPart] = useState('moves')
   const [view, setView] = useState(game.photo ? 'photo' : 'board')
-  const [open, setOpen] = useState(null) // the move whose editor is open
+  const [chosen, setOpen] = useState(null) // the move whose editor is open
   const [jumps, setJumps] = useState(0) // so that "Go to move" also scrolls back to an open editor
-  const [saving, setSaving] = useState(false)
   const [asking, setAsking] = useState(false)
   const head = useRef(null)
   const panel = useRef(null)
-  const { moves, checking } = game
+  const { moves, checking, busy } = game // while it is busy, nothing can be changed that would then be lost
+  const open = moves[chosen] ? chosen : null // another tab may have removed it
 
   const steps = useMemo(() => playThrough(moves.map((m) => m.san)), [moves])
   const at = open === null ? steps.length - 1 : Math.min(open + 1, steps.length - 1)
@@ -131,21 +131,10 @@ export default function ReviewGame({ game }) {
   }
   useArrowKeys((by) => {
     const ply = open === null ? 0 : open + by
-    if (part !== 'moves' || !Number.isFinite(by) || !moves[ply]) return false
+    if (busy || part !== 'moves' || !Number.isFinite(by) || !moves[ply]) return false
     setOpen(ply)
     return true
   })
-
-  async function save() {
-    setSaving(true)
-    try {
-      await saveReviewGame(game)
-    } catch (err) {
-      showToast(err.message)
-    } finally {
-      setSaving(false)
-    }
-  }
 
   return (
     <div className="review">
@@ -183,7 +172,7 @@ export default function ReviewGame({ game }) {
         {part === 'details' ? (
           <Details game={game} />
         ) : (
-          <div className="moves review-moves">
+          <div className="moves review-moves" inert={Boolean(busy)}>
             {Array.from({ length: Math.ceil(moves.length / 2) }, (_, row) => {
               const odd = row % 2 ? 'odd' : ''
               const cell = (ply) => <Move move={moves[ply]} odd={odd} open={open === ply} onClick={() => setOpen(open === ply ? null : ply)} />
@@ -219,11 +208,11 @@ export default function ReviewGame({ game }) {
           </div>
         )}
         <div className="review-actions">
-          <button type="button" className="btn green" disabled={saving || checking} onClick={save}>
-            {saving ? 'Saving…' : 'Save to archive'}
+          <button type="button" className="btn green" disabled={busy || checking} onClick={() => saveReviewGame(game)}>
+            {busy === 'saving' ? 'Saving…' : 'Save to archive'}
           </button>
-          <button type="button" className="btn" disabled={saving} onClick={() => setAsking(true)}>
-            <Icon name="trash" /> Discard
+          <button type="button" className="btn" disabled={busy} onClick={() => setAsking(true)}>
+            {busy === 'discarding' ? <span className="spinner" /> : <Icon name="trash" />} Discard
           </button>
         </div>
       </section>
@@ -231,9 +220,12 @@ export default function ReviewGame({ game }) {
       {asking && (
         <Confirm
           title="Discard this game?"
-          text={game.photo ? 'The photo and the moves are deleted here. You cannot get them back.' : 'The moves are deleted. You cannot get them back.'}
+          text={game.photo ? 'The photo and the moves are deleted. You cannot get them back.' : 'The moves are deleted. You cannot get them back.'}
           action="Discard"
-          onConfirm={() => discardGame(game.id)}
+          onConfirm={() => {
+            setAsking(false)
+            discardGame(game.id)
+          }}
           onClose={() => setAsking(false)}
         />
       )}

@@ -21,8 +21,13 @@
   text-align: left;
 }
 
-.with-download .game {
+.with-tools .game {
   padding-right: 4px;
+}
+
+.game-tools {
+  display: flex;
+  flex-direction: column;
 }
 
 .game:focus-visible {
@@ -278,8 +283,12 @@
     text-align: right;
   }
 
-  .with-download .games-head {
-    padding-right: 48px;
+  .with-tools .games-head {
+    padding-right: 90px;
+  }
+
+  .game-tools {
+    flex-direction: row;
   }
 
   .result {

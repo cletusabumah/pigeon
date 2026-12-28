@@ -29,15 +29,15 @@ test('agrees with chess.js on every move of random games', () => {
     let pos = startPosition()
     for (let ply = 0; ply < 160 && !chess.isGameOver(); ply += 1) {
       const theirs = chess.moves({ verbose: true })
-      const ours = legalMoves(pos)
-      assert.deepEqual(ours.map(name).sort(), theirs.map((m) => m.from + m.to + (m.promotion || '')).sort(), chess.fen())
+      const found = legalMoves(pos)
+      assert.deepEqual(found.map(name).sort(), theirs.map((m) => m.from + m.to + (m.promotion || '')).sort(), chess.fen())
       // Prefer the rare moves, or random games would hardly ever reach them.
       const rare = theirs.filter((m) => m.isEnPassant() || m.isPromotion() || m.isKingsideCastle() || m.isQueensideCastle())
       const pick = rare.length && random(2) ? rare[random(rare.length)] : theirs[random(theirs.length)]
       if (pick.isKingsideCastle() || pick.isQueensideCastle()) seen.castling += 1
       if (pick.isEnPassant()) seen.enPassant += 1
       if (pick.isPromotion()) seen.promotion += 1
-      const mine = ours.find((m) => name(m) === pick.from + pick.to + (pick.promotion || ''))
+      const mine = found.find((m) => name(m) === pick.from + pick.to + (pick.promotion || ''))
       assert.equal(mine.captured.toLowerCase(), pick.captured || '')
       pos = play(pos, mine)
       chess.move(pick)

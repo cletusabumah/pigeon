@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import Icon from '../../components/Icon'
+import Results from '../../components/Results'
 import ScanCodeField from '../../components/ScanCodeField'
 import { ON_PAGES, USES_SCAN_SERVICE } from '../../config'
 import { useAuth } from '../../context/AuthContext'
@@ -8,12 +9,13 @@ import { usePigeon } from '../../context/PigeonContext'
 
 function PlayerForm() {
   const { profile, saveProfile } = usePigeon()
-  const [draft, setDraft] = useState(profile)
-  const changed = Object.keys(draft).some((key) => draft[key] !== profile[key])
+  const [edits, setEdits] = useState({}) // only what was typed here: another tab may have saved the rest
+  const next = { ...profile, ...edits }
+  const changed = Object.keys(next).some((key) => next[key] !== profile[key])
   const field = (key, label, options) => (
     <label className="field">
       <span>{label}</span>
-      <input type="text" value={draft[key]} onChange={(e) => setDraft({ ...draft, [key]: e.target.value })} {...options} />
+      <input type="text" value={next[key]} onChange={(e) => setEdits({ ...edits, [key]: e.target.value })} {...options} />
     </label>
   )
   const rating = { inputMode: 'numeric' }
@@ -23,9 +25,9 @@ function PlayerForm() {
       className="panel"
       onSubmit={(e) => {
         e.preventDefault()
-        const tidy = Object.fromEntries(Object.entries(draft).map(([key, text]) => [key, text.trim()]))
-        setDraft(tidy)
-        saveProfile(tidy)
+        saveProfile(Object.fromEntries(Object.entries(next).map(([key, text]) => [key, text.trim()])))
+        setEdits({})
+        window.scrollTo({ top: 0, behavior: 'smooth' }) // on a phone, the results are above the form
       }}
     >
       <div className="panel-head">
@@ -114,7 +116,8 @@ export default function ProfileTab() {
         <Icon name="profile" size={30} /> Profile
       </h1>
       <div className="columns profile">
-        <div className="side">
+        <Results />
+        <div className="side player-side">
           <PlayerForm />
           <p className="credits">
             <a href={`${import.meta.env.BASE_URL}third-party.txt`}>Open-source work that Pigeon uses</a>

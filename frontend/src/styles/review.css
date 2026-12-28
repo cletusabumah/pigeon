@@ -203,6 +203,11 @@
   max-width: none;
 }
 
+.illegal {
+  color: var(--red);
+  font-style: italic;
+}
+
 .move-editor form {
   display: grid;
   gap: 12px;

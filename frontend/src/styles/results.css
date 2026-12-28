@@ -1,0 +1,138 @@
+/* What the saved games say about the player: results and openings, on the profile */
+
+.no-results {
+  display: grid;
+  gap: 10px;
+}
+
+.stats {
+  display: grid;
+  gap: 20px;
+}
+
+.wdl {
+  display: flex;
+  gap: 2px;
+  overflow: hidden;
+  height: 14px;
+  border-radius: 4px;
+}
+
+.wdl > span {
+  min-width: 4px;
+}
+
+.won {
+  background: #81b64c;
+}
+
+.drew {
+  background: #8b8987;
+}
+
+.lost {
+  background: #c93a2d;
+}
+
+.wdl-legend {
+  display: flex;
+  justify-content: space-between;
+  margin: 10px 0 0;
+}
+
+.wdl-legend div {
+  display: flex;
+  gap: 7px;
+}
+
+.wdl-legend dt {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-soft);
+}
+
+.wdl-legend i {
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+}
+
+dd {
+  margin: 0;
+  font-weight: 700;
+}
+
+.rates {
+  display: grid;
+  gap: 8px;
+}
+
+.rate {
+  display: grid;
+  grid-template-columns: 76px 1fr 46px;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-soft);
+  font-size: 14px;
+}
+
+.rate strong {
+  color: var(--text);
+  text-align: right;
+}
+
+.track {
+  overflow: hidden;
+  height: 8px;
+  border-radius: 4px;
+  background: var(--sunken);
+}
+
+.fill {
+  display: block;
+  height: 100%;
+  border-radius: 0 4px 4px 0;
+  background: var(--green);
+}
+
+.bests {
+  display: grid;
+  gap: 14px;
+  margin: 0;
+}
+
+.bests dt {
+  color: var(--text-soft);
+  font-size: 14px;
+}
+
+.bests dd span {
+  display: block;
+  font-size: 14px;
+  font-weight: 400;
+}
+
+.openings {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.openings li {
+  display: grid;
+  grid-template-columns: 1fr 64px 30px;
+  align-items: center;
+  gap: 10px;
+}
+
+.openings strong {
+  text-align: right;
+}
+
+.opening-moves {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 9px;
+  font-weight: 600;
+}

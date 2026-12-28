@@ -46,6 +46,20 @@ test('understands the shorthand players use', () => {
   assert.deepEqual(notOk(moves), [])
 })
 
+test('says which readings are no legal move', () => {
+  // Bq5 does not exist and nothing can reach h5, but 4...Bd7 is only the wrong move.
+  const moves = reconstructGame(read({ 7: 'Bd7', 8: 'Bq5', 26: 'Bh5' }))
+  assert.deepEqual(moves.flatMap((m, i) => (m.illegal ? [i] : [])), [8, 26])
+  // Shorthand is fine, and so are an "x" too many and a move that two pieces could make.
+  const written = reconstructGame(read({ 2: 'Nxf3', 9: '0-0', 14: 'cd', 15: 'NxP', 30: 'OO', 37: 'fxN' }))
+  assert.deepEqual(written.filter((m) => m.illegal), [])
+  const either = reconstructGame(['d4', 'd5', 'c4', 'e6', 'Nc3', 'Nf6', 'e3', 'Nd7'].map((raw) => ({ raw })))
+  assert.equal(either[7].illegal, false)
+  // Also where nothing fits and the player has to answer first
+  const stuck = reconstructGame(['e4', 'e5', 'Qh5', 'Nc6', 'Bc4', 'Nf6', 'Qxf7#', 'Rxh2'].map((raw) => ({ raw, locked: raw === 'Rxh2' ? undefined : raw })))
+  assert.deepEqual([stuck[7]?.status, stuck[7]?.illegal], ['problem', true])
+})
+
 test("uses the reader's other readings", () => {
   const cells = read({ 12: 'Kf8' })
   cells[12].alts = ['Bh4']

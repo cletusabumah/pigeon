@@ -1,5 +1,6 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { api } from '../../api/client'
+import Confirm from '../../components/Confirm'
 import Empty from '../../components/Empty'
 import GameList from '../../components/GameList'
 import Icon from '../../components/Icon'
@@ -7,21 +8,24 @@ import OpeningGames from '../../components/OpeningGames'
 import { ON_PAGES } from '../../config'
 import { usePigeon } from '../../context/PigeonContext'
 import { downloadText } from '../../utils/chessMoves'
-import { describeGames, NO_EVENT } from '../../utils/games'
+import { describeGames, emptiedBy, NO_EVENT, plural } from '../../utils/games'
 import ReplayPanel from './ReplayPanel'
 
 const matches = (game, query) => [game.white, game.black, game.event, game.result].join(' ').toLowerCase().includes(query.trim().toLowerCase())
-const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`
+
+/** The names of the tournaments. Games without one come last. */
+function tournamentsOf({ events }, games) {
+  const names = [...new Set(events.map((e) => e.name))].sort((a, b) => a.localeCompare(b))
+  return games.some((g) => g.event === NO_EVENT) ? [...names, NO_EVENT] : names
+}
 
 /** All tournaments, to choose one or to add one. */
-function Tournaments({ games }) {
-  const { archive, activeEvent, setActiveEvent, loadArchive, showToast } = usePigeon()
+function Tournaments({ games, names, chosen }) {
+  const { setActiveEvent, loadArchive, showToast } = usePigeon()
   const [adding, setAdding] = useState(false)
   const [name, setName] = useState('')
   const [creating, setCreating] = useState(false)
   const count = (event) => games.filter((g) => g.event === event).length
-  const names = archive.events.map((e) => e.name).sort((a, b) => a.localeCompare(b))
-  if (count(NO_EVENT)) names.push(NO_EVENT)
 
   async function create(e) {
     e.preventDefault()
@@ -49,7 +53,7 @@ function Tournaments({ games }) {
       <ul>
         {[null, ...names].map((event) => (
           <li key={event ?? ''}>
-            <button type="button" aria-pressed={event === activeEvent} onClick={() => setActiveEvent(event)}>
+            <button type="button" aria-pressed={event === chosen} onClick={() => setActiveEvent(event)}>
               <span>{event ?? 'All games'}</span>
               <span className="dim">{event ? count(event) : games.length}</span>
             </button>
@@ -76,10 +80,44 @@ function Tournaments({ games }) {
   )
 }
 
+/** Asks before a saved game is deleted. */
+function DeleteGame({ game, onClose }) {
+  const { archive, deleteGame, showToast } = usePigeon()
+  const [tournament] = emptiedBy(archive.games.find((g) => g.id === game.id), archive)
+  const named = game.white !== '?' && game.black !== '?'
+  const players = `${game.white} – ${game.black}`
+
+  async function confirm() {
+    onClose()
+    try {
+      await deleteGame(game.id)
+      showToast(named ? `Deleted ${players}` : 'Deleted the game')
+    } catch (err) {
+      showToast(`Could not delete the game: ${err.message}`)
+    }
+  }
+
+  return (
+    <Confirm
+      title={`Delete ${named ? players : 'this game'}?`}
+      text={`You cannot get it back. If you may want it later, download the PGN first.${tournament ? ` ${tournament.name} has no other games, so it leaves the list too.` : ''}`}
+      action="Delete"
+      onConfirm={confirm}
+      onClose={onClose}
+    />
+  )
+}
+
 export default function ArchiveTab() {
   const { archive, activeEvent, backendOnline, loadArchive, openTab, gameId, profile, reviewGames } = usePigeon()
   const [query, setQuery] = useState('')
+  const [deleting, setDeleting] = useState(null)
   const games = useMemo(() => describeGames(archive), [archive])
+  const replayed = games.find((g) => g.id === gameId)
+  const missing = archive.loaded && gameId && !replayed
+  useEffect(() => {
+    if (missing) openTab('archive', { replace: true }) // it was deleted, here or somewhere else
+  }, [missing, openTab])
   const title = (
     <h1 className="page-title">
       <Icon name="archive" size={30} /> Archive
@@ -100,10 +138,19 @@ export default function ArchiveTab() {
   }
   if (!archive.loaded) return <OpeningGames title={title} />
 
-  const replayed = games.find((g) => g.id === gameId)
-  if (replayed) return <ReplayPanel key={replayed.id} game={replayed} onClose={() => openTab('archive')} />
+  const question = deleting && <DeleteGame game={deleting} onClose={() => setDeleting(null)} />
+  if (replayed) {
+    return (
+      <>
+        <ReplayPanel key={replayed.id} game={replayed} onClose={() => openTab('archive')} onDelete={() => setDeleting(replayed)} />
+        {question}
+      </>
+    )
+  }
 
-  const shown = games.filter((g) => (!activeEvent || g.event === activeEvent) && matches(g, query))
+  const names = tournamentsOf(archive, games)
+  const chosen = names.includes(activeEvent) ? activeEvent : null // it may have left the list with its last game
+  const shown = games.filter((g) => (!chosen || g.event === chosen) && matches(g, query))
   const waiting = reviewGames.length
   const those = shown.length < games.length ? `these ${shown.length}` : `all ${shown.length}`
   return (
@@ -145,10 +192,11 @@ export default function ArchiveTab() {
                 me={profile.name}
                 onOpen={(game) => openTab(`archive/${game.id}`)}
                 onDownload={(game) => downloadText(`${game.white}_vs_${game.black}.pgn`, game.pgn)}
+                onDelete={setDeleting}
               />
             </section>
           ) : games.length ? (
-            <div className="panel panel-body soft">{query ? `No game matches “${query}”${activeEvent ? ` in ${activeEvent}` : ''}.` : 'No games in this tournament yet.'}</div>
+            <div className="panel panel-body soft">{query ? `No game matches “${query}”${chosen ? ` in ${chosen}` : ''}.` : 'No games in this tournament yet.'}</div>
           ) : (
             <Empty
               title="No saved games yet"
@@ -162,8 +210,9 @@ export default function ArchiveTab() {
             </Empty>
           )}
         </div>
-        <Tournaments games={games} />
+        <Tournaments games={games} names={names} chosen={chosen} />
       </div>
+      {question}
     </>
   )
 }

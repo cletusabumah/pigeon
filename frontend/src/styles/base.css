@@ -417,6 +417,10 @@ textarea:focus-visible {
   animation: spin 0.8s linear infinite;
 }
 
+.btn .spinner {
+  margin: 1px; /* as wide as the icon that it stands in for */
+}
+
 @keyframes spin {
   to {
     rotate: 360deg;

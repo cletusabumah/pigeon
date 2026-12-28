@@ -1,7 +1,7 @@
 """Trains the reader on drawn boxes, and on real ones if you have them.
 
 usage: python train.py out.pt [--start weights.pt] [--samples 250000] [--rate 1e-3]
-                       [--real data/ours data/hcs ...] [--test sheet1,sheet2]
+                       [--real data/mine data/hcs ...] [--test sheet1,sheet2]
 
 --real takes folders made by cut-boxes.mjs or public-sheets.py. All are used equally often,
 however many boxes they hold; name one twice to use it twice as often. The sheets in --test are

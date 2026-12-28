@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { browserApi } from '../api/browserApi'
 import { api } from '../api/client'
@@ -8,9 +9,14 @@ import { prepareImage } from '../scan/prepareImage'
 import { isWaiting, readAnyWayUp, readInTurn } from '../scan/queue'
 import { readHere } from '../scan/readHere'
 import { BLANK_SHEET, reviewToLocalGame } from '../utils/chessMoves'
-import { saveGame } from '../utils/saveGame'
+import { describeGames, emptiedBy, NO_EVENT, plural } from '../utils/games'
+import { newId, serverIdOf } from '../utils/ids'
+import { onOtherTabs } from '../utils/otherTabs'
+import { contentOf, discardGame as discard, hasArrived, isFromHere, learn, saveGame, versionOf } from '../utils/saveGame'
 
 const PROFILE_KEY = 'pigeon_profile'
+/** Where games are. On GitHub Pages, there is only this browser. */
+const STORES = { browser: browserApi, server: ON_PAGES ? null : api }
 
 const defaultProfile = {
   name: '',
@@ -22,12 +28,40 @@ const defaultProfile = {
   lichess_rating: '',
 }
 
-const newId = () => Math.random().toString(36).slice(2)
-/** Whether this browser lets us store games. Without that, unfinished ones last until the page is closed. */
+/** Whether this browser lets Pigeon store games. Without that, unfinished ones last until the page is closed. */
 const canStore = () => browserApi.health().then(() => true, () => false)
 const isOpen = (move) => move.status === 'problem' || move.status === 'pending'
 const SCREENS = ['home', 'scan', 'paste', 'review', 'archive', 'profile']
+const SHOWS_ARCHIVE = ['home', 'archive', 'profile']
 const NOT_LOADED = { events: [], games: [], players: {}, loaded: false, error: null }
+const IN_ARCHIVE = 'This game is in your archive already.'
+const NOTHING = { versions: [], sent: [] }
+
+/** All that the archive shows. */
+async function readArchive(again = true) {
+  const [events, games, players] = await Promise.all([api.listEvents(), api.listGames(), api.listPlayers()])
+  const known = new Set([...events, ...players].map((entry) => entry.id))
+  // A game that was saved between these questions would show without its names.
+  const incomplete = games.some((g) => [g.event_id, g.white_player_id, g.black_player_id].some((id) => id && !known.has(id)))
+  if (incomplete && again) return readArchive(false)
+  return { events, games, players: Object.fromEntries(players.map((player) => [player.id, player])) }
+}
+
+/** Does something one at a time. If it is asked for once more meanwhile, it follows, because it may have looked too early. */
+function inTurn() {
+  let running, next, latest
+  const run = () => {
+    next = null
+    running = latest().finally(() => (running = null))
+    return running
+  }
+  return (work) => {
+    latest = work
+    if (!running && !next) return run()
+    next ??= running.then(run)
+    return next
+  }
+}
 
 const PigeonContext = createContext(null)
 
@@ -45,7 +79,7 @@ export function PigeonProvider({ children }) {
   const [, screen, gameId] = useLocation().pathname.split('/')
   const tab = SCREENS.includes(screen) ? screen : 'home'
   const navigate = useNavigate()
-  const openTab = useCallback((id) => navigate(id === 'home' ? '/' : `/${id}`), [navigate])
+  const openTab = useCallback((id, options) => navigate(id === 'home' ? '/' : `/${id}`, options), [navigate])
   const [toast, setToast] = useState(null)
   const hideToast = useRef(null)
   const [provider, setProvider] = useState(PROVIDER) // how photos are read
@@ -56,19 +90,27 @@ export function PigeonProvider({ children }) {
   const [backendOnline, setBackendOnline] = useState(null)
   const [archive, setArchive] = useState(NOT_LOADED)
   const [activeEvent, setActiveEvent] = useState(null)
+  const latestLoad = useRef(null) // an earlier answer does not know what was saved or deleted since
   const seenGames = useRef(new Set()) // opened, saved or discarded here, so not to be synced again
   const latestCheck = useRef(new Map()) // the most recent check of each game wins
-  const savedDrafts = useRef(new Map())
-  const polling = useRef(null) // the check for new scans that is running, if any
-  const photosNow = useRef(pendingImages) // for work that takes a while, during which these change
+  const known = useRef(new Map()) // what this tab knows of each game in Review, see saveGame.js
+  const [lookHere] = useState(inTurn) // for what has changed in this browser,
+  const [lookThere] = useState(inTurn) // and on the server, which may take a while
+  // For work that takes a while, during which these change
+  const photosNow = useRef(pendingImages)
   const changePhotos = useCallback((change) => {
     photosNow.current = change(photosNow.current)
     setPendingImages(photosNow.current)
   }, [])
   const gamesNow = useRef(reviewGames)
+  const changeGames = useCallback((change) => {
+    gamesNow.current = change(gamesNow.current)
+    setReviewGames(gamesNow.current)
+  }, [])
+  const tabNow = useRef(tab)
   useEffect(() => {
-    gamesNow.current = reviewGames
-  }, [reviewGames])
+    tabNow.current = tab
+  }, [tab])
 
   const showToast = useCallback((msg) => {
     setToast(msg)
@@ -89,6 +131,17 @@ export function PigeonProvider({ children }) {
     checkBackend()
   }, [checkBackend])
 
+  const updateReviewGame = useCallback((id, patch) => {
+    changeGames((prev) => prev.map((g) => (g.id === id ? { ...g, ...patch } : g)))
+  }, [changeGames])
+  const addToReview = useCallback((game, seen = NOTHING) => {
+    const shown = gamesNow.current.find((g) => g.id === game.id)
+    if (shown) return shown // it may be corrected already
+    known.current.set(game.id, seen)
+    changeGames((prev) => [...prev, game])
+    return game
+  }, [changeGames])
+
   /**
    * Puts a game in the review queue, with every move checked against the others. `store` is where
    * it is: on the server, or in this browser (see browserApi.js).
@@ -96,85 +149,200 @@ export function PigeonProvider({ children }) {
   const openForReview = useCallback(async (gameId, store = api) => {
     seenGames.current.add(gameId)
     try {
-      const review = await store.getReview(gameId)
-      const game = reviewToLocalGame(review)
-      if (store === browserApi) game.draftId = gameId
-      if (store !== api) {
-        // Not on the server yet, or only in part if saving was interrupted.
-        game.backendGameId = review.draft.serverId ?? null
-        game.photoFile = review.draft.photoSent ? null : review.file
-        if (game.backendGameId) seenGames.current.add(game.backendGameId)
+      let review = await store.getReview(gameId)
+      if (review.status === 'verified') throw new Error(IN_ARCHIVE)
+      const remote = review.remote ?? store !== browserApi // it was read on the server
+      if (store !== browserApi) {
+        // From now on, this browser keeps the corrections, if it can.
+        const copy = { id: gameId, draft: reviewToLocalGame(review), remote, photo_url: review.scoresheet_url }
+        review = await browserApi.createGame(copy).then(() => browserApi.getReview(gameId), () => review)
       }
+      const game = { ...reviewToLocalGame(review), draftId: review.draft ? gameId : null, remote, photoFile: review.file }
       game.moves = await reconstruct(game.moves)
-      setReviewGames((prev) => (prev.some((g) => g.id === game.id) ? prev : [...prev, game]))
-      return game
+      if (game.serverId) seenGames.current.add(game.serverId)
+      return addToReview(game, review.draft && learn(NOTHING, review))
     } catch (err) {
       seenGames.current.delete(gameId)
       throw err
     }
-  }, [])
+  }, [addToReview])
 
-  const pollReviewQueue = useCallback(() => {
-    const openFrom = async (store) => {
+  /** Opens a game that was just stored here. If that fails, people try again, so it does not stay behind. */
+  const openNewGame = useCallback(
+    async (id) => {
       try {
-        const pending = await store.listGames({ game_status: 'needs_review' })
-        const opened = await Promise.allSettled(pending.filter((g) => !seenGames.current.has(g.id)).map((g) => openForReview(g.id, store)))
-        return opened.filter((o) => o.status === 'fulfilled').length
-      } catch {
-        return 0
+        return await openForReview(id, browserApi)
+      } catch (err) {
+        await browserApi.deleteGame(id).catch(() => {})
+        throw err
       }
+    },
+    [openForReview]
+  )
+
+  /** Checks the whole game again after a change: one answer often settles other moves too. */
+  const checkMoves = useCallback(
+    async (id, moves, { quietly = false } = {}) => {
+      const check = {}
+      latestCheck.current.set(id, check)
+      const finish = (result) => latestCheck.current.get(id) === check && updateReviewGame(id, { ...result, checking: false })
+      updateReviewGame(id, { checking: !quietly })
+      try {
+        finish({ moves: await reconstruct(moves) })
+      } catch (err) {
+        finish()
+        showToast(err.message)
+      }
+    },
+    [showToast, updateReviewGame]
+  )
+
+  /**
+   * Brings Review in line with a store. New games are opened. A game that is not waiting there any
+   * more was saved or discarded in another tab or on another device, and leaves Review here too.
+   */
+  const follow = useCallback(
+    async (store) => {
+      const here = store === browserApi
+      const shown = new Map(gamesNow.current.filter((g) => (here ? g.draftId : g.remote)).map((g) => [g.id, known.current.get(g.id)]))
+      const waiting = new Map((await store.listGames({ game_status: 'needs_review' })).map((g) => [g.id, g]))
+
+      let gone = 0
+      for (const game of gamesNow.current.filter((g) => shown.has(g.id) && !waiting.has(g.id) && !g.busy)) {
+        const seen = known.current.get(game.id)
+        if (!here) {
+          // The archive has an earlier version from here. The corrections since then still have to be saved.
+          if (await isFromHere(game, seen, STORES)) continue
+          // Another tab knows more about it, and this one will hear of that.
+          if (game.draftId && !(await browserApi.deleteGame(game.draftId, seen))) continue
+        }
+        seenGames.current.delete(game.id)
+        changeGames((prev) => prev.filter((g) => g.busy || g.id !== game.id))
+        gone += 1
+      }
+
+      // What other tabs have done with the games that are shown here.
+      for (const game of here ? waiting.values() : []) {
+        const seen = shown.get(game.id)
+        if (!seen || known.current.get(game.id) !== seen) continue // or it was corrected here in the meantime
+        const now = learn(seen, game)
+        known.current.set(game.id, now)
+        if (now.draft === seen.draft) continue
+        const { moves, ...sheet } = now.draft
+        const sameMoves = versionOf({ moves }) === versionOf({ moves: seen.draft.moves })
+        // Right away, so that nobody saves what was there until now.
+        flushSync(() => {
+          updateReviewGame(game.id, sameMoves ? sheet : now.draft)
+          if (!sameMoves) checkMoves(game.id, moves)
+        })
+      }
+
+      const unseen = [...waiting.keys()].filter((id) => !seenGames.current.has(id))
+      const opened = await Promise.allSettled(unseen.map((id) => openForReview(id, store)))
+      return { gone, added: opened.filter((o) => o.status === 'fulfilled').length }
+    },
+    [changeGames, checkMoves, openForReview, updateReviewGame]
+  )
+
+  /** A game stays in Review if nobody knows whether saving it worked. This finds out, as soon as the server answers again. */
+  const settleSent = useCallback(async () => {
+    let arrived = 0
+    for (const game of gamesNow.current.filter((g) => !g.busy && known.current.get(g.id).sent.length)) {
+      const seen = known.current.get(game.id)
+      if (!(await hasArrived(game, STORES)) || known.current.get(game.id) !== seen) continue // or it was corrected meanwhile
+      changeGames((prev) => prev.filter((g) => g.id !== game.id))
+      if (game.draftId) await browserApi.deleteGame(game.draftId, seen)
+      seenGames.current.delete(game.id) // it comes back if another tab has corrected it
+      arrived += 1
     }
-    const poll = async () => {
-      // This browser's games come first, because they know which ones on the server belong to them.
-      await openFrom(browserApi)
-      const added = ON_PAGES || !backendOnline ? 0 : await openFrom(api)
-      if (added) showToast(`${added} more ${added === 1 ? 'game' : 'games'} to review`)
+    return arrived
+  }, [changeGames])
+
+  const pollReviewQueue = useCallback(async () => {
+    const nothing = { gone: 0, added: 0 }
+    const sayGone = (count, where) => {
+      if (count) showToast(`${count === 1 ? 'A game was' : `${count} games were`} saved or discarded ${where}.`)
     }
-    // One at a time. A check that began while the backend was offline did not look there.
-    const running = polling.current
-    if (running?.online === backendOnline) return running.done
-    const current = { online: backendOnline }
-    polling.current = current
-    current.done = Promise.resolve(running?.done).then(poll).then(() => {
-      if (polling.current === current) polling.current = null
+    // This browser's games come first, because they know which ones on the server belong to them.
+    await lookHere(async () => {
+      const { gone } = await follow(browserApi).catch(() => nothing)
+      sayGone(gone, 'in another tab')
     })
-    return current.done
-  }, [backendOnline, openForReview, showToast])
+    if (ON_PAGES || !backendOnline) return
+    await lookThere(async () => {
+      const arrived = await settleSent().catch(() => 0)
+      const { gone, added } = await follow(api).catch(() => nothing)
+      if (arrived) showToast(`${arrived === 1 ? 'The game is' : `${arrived} games are`} in your archive now.`)
+      else if (added) showToast(`${plural(added, 'more game')} to review`)
+      else sayGone(gone, 'on another device')
+    })
+  }, [backendOnline, follow, lookHere, lookThere, settleSent, showToast])
 
   // Also when the app opens, so that the tab shows how many games are waiting.
   useEffect(() => {
-    if (backendOnline === null) return undefined
-    pollReviewQueue().then(() => setOpening(false))
+    pollReviewQueue().then(() => backendOnline !== null && setOpening(false))
     if (tab !== 'review') return undefined
-    const id = setInterval(pollReviewQueue, 7000)
+    const id = setInterval(() => document.hidden || pollReviewQueue(), 7000)
     return () => clearInterval(id)
   }, [tab, backendOnline, pollReviewQueue])
 
   const loadArchive = useCallback(async () => {
-    if (backendOnline !== true) return
+    const load = {}
+    latestLoad.current = load
     setArchive((prev) => (prev.error ? NOT_LOADED : prev))
     try {
-      const [events, games, players] = await Promise.all([
-        api.listEvents(),
-        api.listGames(),
-        api.listPlayers?.() ?? Promise.resolve([]),
-      ])
-      const playerMap = {}
-      players.forEach((p) => {
-        playerMap[p.id] = p
-      })
-      setArchive({ events, games, players: playerMap, loaded: true, error: null })
+      const lists = await readArchive()
+      if (latestLoad.current !== load) return
+      const loaded = { ...lists, loaded: true, error: null }
+      setArchive(loaded)
+      // A tournament that is gone cannot stay chosen.
+      const names = [...lists.events.map((e) => e.name), ...describeGames(lists).map((g) => g.event)]
+      setActiveEvent((chosen) => (names.includes(chosen) ? chosen : null))
     } catch (err) {
+      if (latestLoad.current !== load) return
       setArchive((prev) => (prev.loaded ? prev : { ...NOT_LOADED, error: err.message }))
       showToast(`Could not load your games: ${err.message}`)
     }
-  }, [backendOnline, showToast])
+  }, [showToast])
 
   useEffect(() => {
-    if ((tab === 'archive' || tab === 'home') && backendOnline) {
-      loadArchive()
-    }
+    if (SHOWS_ARCHIVE.includes(tab) && backendOnline) loadArchive()
   }, [tab, backendOnline, loadArchive])
+
+  // Another tab has changed something, or somebody comes back to this one.
+  useEffect(() => {
+    let soon
+    const catchUp = () => {
+      clearTimeout(soon)
+      if (document.hidden) return
+      if (backendOnline === false) checkBackend()
+      pollReviewQueue()
+      if (backendOnline && SHOWS_ARCHIVE.includes(tab)) loadArchive()
+    }
+    const stopListening = onOtherTabs(() => {
+      clearTimeout(soon)
+      soon = setTimeout(catchUp, 200) // changes often come in groups
+    })
+    document.addEventListener('visibilitychange', catchUp)
+    return () => {
+      clearTimeout(soon)
+      stopListening()
+      document.removeEventListener('visibilitychange', catchUp)
+    }
+  }, [backendOnline, checkBackend, loadArchive, pollReviewQueue, tab])
+
+  /** Deletes a saved game for good. Its tournament goes with it if no other game is in there. */
+  const deleteGame = useCallback(
+    async (id) => {
+      await api.deleteGame(id)
+      setArchive((prev) => {
+        const emptied = emptiedBy(prev.games.find((g) => g.id === id), prev)
+        return { ...prev, games: prev.games.filter((g) => g.id !== id), events: prev.events.filter((e) => !emptied.includes(e)) }
+      })
+      loadArchive()
+    },
+    [loadArchive]
+  )
 
   const patchPending = useCallback((id, patch) => {
     changePhotos((prev) => prev.map((p) => (p.id === id ? { ...p, ...patch } : p)))
@@ -213,7 +381,8 @@ export function PigeonProvider({ children }) {
   const turnPending = useCallback(
     (item) => {
       const turned = { ...item, turns: (item.turns + 1) % 4 }
-      patchPending(item.id, { turns: turned.turns, status: 'pending', errorMsg: null })
+      const lostScans = [...(item.lostScans ?? []), item.scanId].filter(Boolean) // nobody knows whether they worked
+      patchPending(item.id, { turns: turned.turns, status: 'pending', errorMsg: null, scanId: undefined, lostScans })
       inspect(turned)
     },
     [inspect, patchPending]
@@ -229,49 +398,74 @@ export function PigeonProvider({ children }) {
     changePhotos(() => [])
   }, [changePhotos, pendingImages])
 
+  /**
+   * If the server is needed and cannot be reached, the game stays in Review with every correction.
+   * `busy` is noted on the game, because somebody may leave Review and come back before this is done.
+   */
   const discardGame = useCallback(
-    (id) => {
+    async (id) => {
       const game = gamesNow.current.find((g) => g.id === id)
-      if (!game) return // saved in the meantime
-      if (game.draftId) browserApi.discardGame(game.draftId).catch((err) => showToast(err.message))
-      setReviewGames((prev) => prev.filter((g) => g.id !== id))
+      if (!game || game.busy) return // saved in the meantime, or about to be
+      updateReviewGame(id, { busy: 'discarding' })
+      try {
+        const saved = await discard({ ...game, known: known.current.get(id) }, STORES)
+        changeGames((prev) => prev.filter((g) => g.id !== id))
+        if (saved) showToast('This game is already in your archive. You can delete it there.')
+      } catch (err) {
+        updateReviewGame(id, { busy: null })
+        showToast(`Could not discard the game: ${err.message}`)
+      }
     },
-    [showToast]
+    [changeGames, showToast, updateReviewGame]
   )
 
+  /** Discards what the server has read from a photo, if it has: no answer came. */
+  const discardScan = useCallback(
+    async (scanId) => {
+      const id = await api.gameOfScan(scanId)
+      if (!id) return
+      if (gamesNow.current.some((g) => g.id === id)) discardGame(id)
+      else {
+        seenGames.current.add(id)
+        api.discardGame(id).catch(() => seenGames.current.delete(id)) // then it shows in Review
+      }
+    },
+    [discardGame]
+  )
+
+  const readsHere = ON_PAGES || provider === 'pigeon' // and not on the server
   /** Reads one photo and puts the game in the review queue. */
   const scan = useCallback(
-    async (photo, onProgress) => {
-      if (provider === 'pigeon' && !ON_PAGES) {
-        // The server gets the photo and the game on saving. Until then, this browser keeps them.
-        if (await canStore()) {
-          const { id } = await browserApi.upload(photo)
-          return openForReview((await browserApi.processUpload(id, { onProgress })).game_id, browserApi)
-        }
-        const moves = await reconstruct(await readHere(photo, { onProgress }))
-        const game = { ...BLANK_SHEET, id: newId(), moves, photo: URL.createObjectURL(photo), photoFile: photo }
-        setReviewGames((prev) => [...prev, game])
-        return game
-      }
-      const upload = await api.upload(photo)
-      const processed = await api.processUpload(upload.id, { onProgress })
-      if (!processed.game_id) throw new Error('No moves were extracted from this image')
-      return openForReview(processed.game_id)
+    async (photo, { scanId, onProgress }) => {
+      if (!readsHere) return openForReview(await api.readPhoto(photo, { scanId }))
+      // The server gets the photo and the game on saving. Until then, this browser keeps them.
+      if (ON_PAGES || (await canStore())) return openNewGame(await browserApi.readPhoto(photo, { onProgress }))
+      const moves = await reconstruct(await readHere(photo, { onProgress }))
+      return addToReview({ ...BLANK_SHEET, id: newId(), moves, photo: URL.createObjectURL(photo), photoFile: photo })
     },
-    [provider, openForReview]
+    [addToReview, readsHere, openForReview, openNewGame]
+  )
+
+  /** Goes to Review, unless somebody has left the screen where this began. They may be typing somewhere else. */
+  const showReview = useCallback(
+    (from, news) => (tabNow.current === from ? openTab('review') : showToast(news)),
+    [openTab, showToast]
   )
 
   const processPendingImages = useCallback(async () => {
-    const read = async ({ id, file, turns, gameId }) => {
-      patchPending(id, { status: 'processing', errorMsg: null, errorCode: null, rows: 0 })
+    // If the answer of the server gets lost, the next try uses the same id, and finds the game that was read.
+    const read = async ({ id, file, turns, gameId, lostScans = [], scanId = serverIdOf(newId()) }) => {
+      patchPending(id, { status: 'processing', errorMsg: null, errorCode: null, rows: 0, scanId })
       try {
         const { game, turns: upright } = await readAnyWayUp(turns, async (tried) => {
           const { photo } = await prepareImage(file, tried)
-          return scan(photo, (rows) => patchPending(id, { rows }))
+          return scan(photo, { scanId, onProgress: (rows) => patchPending(id, { rows }) })
         })
-        // Read before, and then turned: this result takes the place of the earlier one.
-        if (gameId) discardGame(gameId)
-        patchPending(id, { status: game.moves.some(isOpen) ? 'flagged' : 'ok', turns: upright, gameId: game.id })
+        // Read before, and then turned: this result takes the place of the earlier ones.
+        if (gameId && gameId !== game.id) discardGame(gameId)
+        if (!readsHere) lostScans.forEach(discardScan)
+        const status = game.moves.some(isOpen) ? 'flagged' : 'ok'
+        patchPending(id, { status, turns: upright, gameId: game.id, scanId: undefined, lostScans: undefined })
         return true
       } catch (err) {
         patchPending(id, { status: 'failed', errorMsg: err.message, errorCode: err.code })
@@ -279,40 +473,31 @@ export function PigeonProvider({ children }) {
       }
     }
     const ids = pendingImages.filter(isWaiting).map((p) => p.id)
-    if (await readInTurn(ids, (id) => photosNow.current.find((p) => p.id === id), read)) openTab('review')
-  }, [pendingImages, patchPending, scan, discardGame, openTab])
+    const count = await readInTurn(ids, (id) => photosNow.current.find((p) => p.id === id), read)
+    if (count) showReview('scan', `${plural(count, 'photo')} read. You can check ${count === 1 ? 'the game' : 'the games'} in Review.`)
+  }, [pendingImages, patchPending, readsHere, scan, discardGame, discardScan, showReview])
 
-  const updateReviewGame = useCallback((id, patch) => {
-    setReviewGames((prev) => prev.map((g) => (g.id === id ? { ...g, ...patch } : g)))
-  }, [])
-
-  // Corrections to the games in this browser survive a reload.
-  useEffect(() => {
-    for (const game of reviewGames) {
-      if (!game.draftId || savedDrafts.current.get(game.id) === game) continue
-      savedDrafts.current.set(game.id, game)
-      const { tournament, section, round, board, date, white, black, result, moves } = game
-      const progress = ON_PAGES ? {} : { serverId: game.backendGameId, photoSent: !game.photoFile }
-      const draft = { tournament, section, round, board, date, white, black, result, moves, ...progress }
-      browserApi.saveDraft(game.draftId, draft).catch((err) => showToast(err.message))
-    }
-  }, [reviewGames, showToast])
-
-  /** Checks the whole game again after a change: one answer often settles other moves too. */
-  const changeMoves = useCallback(
-    async (game, moves, { quietly = false } = {}) => {
-      const check = {}
-      latestCheck.current.set(game.id, check)
-      updateReviewGame(game.id, { moves, checking: !quietly })
-      try {
-        const checked = await reconstruct(moves)
-        if (latestCheck.current.get(game.id) === check) updateReviewGame(game.id, { moves: checked, checking: false })
-      } catch (err) {
-        updateReviewGame(game.id, { checking: false })
+  /** Somebody corrects a game. That survives a reload, and shows in Pigeon's other tabs. */
+  const correctGame = useCallback(
+    (game, changes) => {
+      updateReviewGame(game.id, changes)
+      if (!game.draftId) return
+      const before = known.current.get(game.id)
+      const draft = { ...before.draft, ...changes, version: newId() }
+      known.current.set(game.id, learn(before, { draft }))
+      browserApi.saveDraft(game.draftId, draft, before).catch((err) => {
         showToast(err.message)
-      }
+        pollReviewQueue() // maybe another tab has changed it
+      })
     },
-    [showToast, updateReviewGame]
+    [pollReviewQueue, showToast, updateReviewGame]
+  )
+  const changeMoves = useCallback(
+    (game, moves, options) => {
+      correctGame(game, { moves })
+      return checkMoves(game.id, moves, options)
+    },
+    [checkMoves, correctGame]
   )
   const setMove = useCallback(
     (game, ply, san) => {
@@ -340,37 +525,60 @@ export function PigeonProvider({ children }) {
         showToast(`${open} move${open === 1 ? ' is' : 's are'} still open. Settle the red ones first.`)
         return
       }
-      await saveGame(g, api, (done) => {
-        if (done.backendGameId) seenGames.current.add(done.backendGameId)
-        updateReviewGame(g.id, done)
-      })
-      if (g.draftId && !ON_PAGES) await browserApi.discardGame(g.draftId)
-      setReviewGames((prev) => prev.filter((other) => other.id !== g.id))
+      const before = known.current.get(g.id)
+      const now = { ...before, sent: [...before.sent, contentOf(g)] }
+      known.current.set(g.id, now)
+      updateReviewGame(g.id, { busy: 'saving' })
+      try {
+        await saveGame({ ...g, known: now }, STORES)
+      } catch (err) {
+        updateReviewGame(g.id, { busy: null })
+        showToast(err.message)
+        pollReviewQueue() // maybe another tab or device was faster
+        return
+      }
+      changeGames((prev) => prev.filter((other) => other.id !== g.id))
+      seenGames.current.delete(g.id) // it only comes back if another tab has corrected it in the meantime
       setArchive(NOT_LOADED)
+      loadArchive() // the archive may be open already
       const corrected = g.moves.filter((m) => m.corrected).length
       const work = g.photo ? ` You corrected ${corrected} of ${g.moves.length} moves.` : ''
-      showToast(`Saved to ${g.tournament || 'Unsorted'}.${work}`)
+      showToast(`Saved to ${g.tournament?.trim() || NO_EVENT}.${work}`)
     },
-    [showToast, updateReviewGame]
+    [changeGames, loadArchive, pollReviewQueue, showToast, updateReviewGame]
   )
 
   const addReviewGame = useCallback(
     async (game) => {
-      if (await canStore()) await openForReview((await browserApi.createGame({ draft: game })).id, browserApi)
-      else setReviewGames((prev) => [...prev, { id: newId(), ...game }])
-      openTab('review')
+      if (await canStore()) await openNewGame((await browserApi.createGame({ draft: game })).id)
+      else addToReview({ id: newId(), ...game })
+      showReview('paste', 'You can check the game in Review.')
     },
-    [openForReview, openTab]
+    [addToReview, openNewGame, showReview]
   )
 
   const saveProfile = useCallback(
     (next) => {
       setProfile(next)
-      localStorage.setItem(PROFILE_KEY, JSON.stringify(next))
-      showToast('Profile saved')
+      try {
+        localStorage.setItem(PROFILE_KEY, JSON.stringify(next))
+        showToast('Profile saved')
+      } catch {
+        showToast('This browser does not let Pigeon store your profile. It is gone when you close the page.')
+      }
     },
     [showToast]
   )
+  // Another tab has changed the profile.
+  useEffect(() => {
+    const onStorage = ({ key }) => key === PROFILE_KEY && setProfile(loadProfile())
+    window.addEventListener('storage', onStorage)
+    return () => window.removeEventListener('storage', onStorage)
+  }, [])
+
+  useEffect(() => {
+    browserApi.removeStrayPhotos().catch(() => {}) // only to tidy up
+  }, [])
 
   const value = useMemo(
     () => ({
@@ -387,7 +595,7 @@ export function PigeonProvider({ children }) {
       processPendingImages,
       reviewGames,
       opening,
-      updateReviewGame,
+      correctGame,
       setMove,
       addMove,
       removeMove,
@@ -402,6 +610,7 @@ export function PigeonProvider({ children }) {
       pollReviewQueue,
       archive,
       loadArchive,
+      deleteGame,
       activeEvent,
       setActiveEvent,
     }),
@@ -419,7 +628,7 @@ export function PigeonProvider({ children }) {
       processPendingImages,
       reviewGames,
       opening,
-      updateReviewGame,
+      correctGame,
       setMove,
       addMove,
       removeMove,
@@ -434,6 +643,7 @@ export function PigeonProvider({ children }) {
       pollReviewQueue,
       archive,
       loadArchive,
+      deleteGame,
       activeEvent,
     ]
   )

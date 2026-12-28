@@ -147,6 +147,7 @@ function Photos() {
 function Paste() {
   const { addReviewGame, showToast } = usePigeon()
   const [pgn, setPgn] = useState('')
+  const [adding, setAdding] = useState(false)
 
   async function add(e) {
     e.preventDefault()
@@ -155,11 +156,14 @@ function Paste() {
       showToast('These moves could not be read. Paste one game as a PGN, starting at move 1.')
       return
     }
+    setAdding(true)
     try {
       await addReviewGame(game)
       setPgn('')
     } catch (err) {
       showToast(err.message)
+    } finally {
+      setAdding(false)
     }
   }
 
@@ -176,7 +180,7 @@ function Paste() {
           placeholder={'[Event "Mombasa Open 2024"]\n[White "..."]\n[Black "..."]\n\n1. e4 e5 2. Nf3 Nc6 3. Bb5 a6'}
         />
       </label>
-      <button type="submit" className="btn green wide" disabled={!pgn.trim()}>
+      <button type="submit" className="btn green wide" disabled={adding || !pgn.trim()}>
         Add to review
       </button>
     </form>

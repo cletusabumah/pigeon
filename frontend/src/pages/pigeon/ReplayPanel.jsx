@@ -11,7 +11,7 @@ import { useArrowKeys } from '../../utils/useArrowKeys'
 
 const PACE = 1200 // milliseconds per move when the game plays by itself
 
-export default function ReplayPanel({ game, onClose }) {
+export default function ReplayPanel({ game, onClose, onDelete }) {
   const { profile } = usePigeon()
   const steps = useMemo(() => playThrough(game.sans), [game.sans])
   const last = steps.length - 1
@@ -84,7 +84,7 @@ export default function ReplayPanel({ game, onClose }) {
             <h1>
               {game.white} – {game.black}
             </h1>
-            <p className="me-facts dim">
+            <p className="facts dim">
               {game.event !== NO_EVENT && <span>{game.event}</span>}
               {game.round ? <span>Round {game.round}</span> : null}
               {game.board ? <span>Board {game.board}</span> : null}
@@ -136,6 +136,9 @@ export default function ReplayPanel({ game, onClose }) {
               </button>
               <button type="button" className="text-btn" onClick={() => downloadText(`${game.white}_vs_${game.black}.pgn`, game.pgn)}>
                 <Icon name="download" size={18} /> Download PGN
+              </button>
+              <button type="button" className="text-btn" onClick={onDelete}>
+                <Icon name="trash" size={18} /> Delete
               </button>
             </div>
           </div>

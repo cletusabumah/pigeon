@@ -1,4 +1,4 @@
-/** What we ask the model to do with a scoresheet, and the exact shape of its answer. */
+/** What the model is asked to do with a scoresheet, and the exact shape of its answer. */
 export const SYSTEM = `You transcribe photographs of handwritten chess scoresheets. A chess engine checks your transcription afterwards and repairs mistakes, so it needs exactly what each box says, not a tidied-up game.
 
 Finding your way around the sheet

@@ -5,7 +5,7 @@
 import { cutBox, findTable, lineAt, placeOf } from './findTable.js'
 import { readText, textCost } from './ink.js'
 
-const UNREADABLE = 8 // a number that fits worse than this tells us nothing
+const UNREADABLE = 8 // a number that fits worse than this tells nothing
 const NO_NUMBER = 5 // for a row that is not supposed to have one
 const MOST_LOST = 3 // rows of a block that findTable() may have missed
 const EMPTY = 1.5 // how well "nothing" must fit a box for it to count as empty

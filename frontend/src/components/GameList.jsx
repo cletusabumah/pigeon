@@ -14,9 +14,9 @@ function Player({ name, color, won }) {
 }
 
 /** Games as a table on wide screens and as short entries on a phone. */
-export default function GameList({ games, me, onOpen, onDownload }) {
+export default function GameList({ games, me, onOpen, onDownload, onDelete }) {
   return (
-    <div className={`games${onDownload ? ' with-download' : ''}`}>
+    <div className={`games${onDelete ? ' with-tools' : ''}`}>
       <div className="games-head" aria-hidden="true">
         <span>Players</span>
         <span>Result</span>
@@ -54,16 +54,21 @@ export default function GameList({ games, me, onOpen, onDownload }) {
                 </span>
                 <span className="date">{showDate(game.date)}</span>
               </button>
-              {onDownload && (
-                <button
-                  type="button"
-                  className="icon-btn"
-                  aria-label={`Download ${game.white} against ${game.black} as a PGN file`}
-                  title="Download as PGN"
-                  onClick={() => onDownload(game)}
-                >
-                  <Icon name="download" />
-                </button>
+              {onDelete && (
+                <span className="game-tools">
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label={`Download ${game.white} against ${game.black} as a PGN file`}
+                    title="Download as PGN"
+                    onClick={() => onDownload(game)}
+                  >
+                    <Icon name="download" />
+                  </button>
+                  <button type="button" className="icon-btn" aria-label={`Delete ${game.white} against ${game.black}`} title="Delete" onClick={() => onDelete(game)}>
+                    <Icon name="trash" />
+                  </button>
+                </span>
               )}
             </li>
           )

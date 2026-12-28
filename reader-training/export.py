@@ -31,7 +31,7 @@ def main(weights, path):
             shape = numpy_helper.to_array(tensor).shape
             replace(tensor, trained[name].numpy().astype(np.float32).reshape(shape))
 
-    # Our pictures are grey, so the three colour channels can be added up into one.
+    # The pictures are grey, so the three colour channels can be added up into one.
     picture = graph.input[0].name
     (first,) = [node for node in graph.node if picture in node.input]
     (kernel,) = [t for t in graph.initializer if t.name == first.input[1]]

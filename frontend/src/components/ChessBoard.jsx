@@ -9,7 +9,7 @@ const row = (square) => Number(square[1])
  * A position. Without a `label` it is only decoration. `move` marks the squares of the last move. `slide` is where a piece should be seen
  * coming from and going to, which is the other way round when someone steps back.
  */
-export default function ChessBoard({ fen, label, flipped = false, mini = false, move, slide }) {
+export default function ChessBoard({ fen, label, flipped = false, move, slide }) {
   const board = squaresOf(fen).map((piece, i) => ({ name: NAMES[i], piece, light: (i + Math.floor(i / 8)) % 2 === 0 }))
   if (flipped) board.reverse()
   const side = flipped ? -1 : 1
@@ -19,14 +19,14 @@ export default function ChessBoard({ fen, label, flipped = false, mini = false, 
   }
 
   return (
-    <div className={`board${mini ? ' mini' : ''}`} {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}>
+    <div className="board" {...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': true })}>
       {board.map(({ name, piece, light }, i) => {
         const marked = move && (name === move.from || name === move.to)
         const slides = slide?.to === name
         return (
           <div key={name} className={`square ${light ? 'light' : 'dark'}${marked ? ' marked' : ''}`}>
-            {!mini && i % 8 === 0 && <span className="rank">{name[1]}</span>}
-            {!mini && i >= 56 && <span className="file">{name[0]}</span>}
+            {i % 8 === 0 && <span className="rank">{name[1]}</span>}
+            {i >= 56 && <span className="file">{name[0]}</span>}
             {piece && (
               <img
                 key={slides ? `${fen}/${slide.from}` : piece}

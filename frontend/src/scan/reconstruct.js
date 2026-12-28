@@ -2,8 +2,8 @@
  * Turn what was read from a scoresheet into the game that was played.
  *
  * Checking one move at a time fails badly on real sheets: a single misread leaves the
- * board in the wrong position and every later move then looks illegal. Instead we follow
- * hundreds of possible games in parallel (a beam search) and keep the one that explains
+ * board in the wrong position and every later move then looks illegal. Instead this follows
+ * hundreds of possible games in parallel (a beam search) and keeps the one that explains
  * the whole sheet with the fewest, most believable misreadings. That also catches the
  * nastiest error, a misread that is itself a legal move, once later moves contradict it.
  */
@@ -35,7 +35,7 @@ const WILD_WIDTH = 150 // but those get places of their own for a while, because
 const WILD_CELLS = 12 // takes a few moves before they turn out to be right
 const CLOSE = 1.2 // rivals further behind than this cast no doubt on the winner
 const FEW = 5 // with more equally good moves than this for an empty box, naming some is no help
-const LOST = { cells: 6, cost: 5 } // so much cost in so few cells: we lost the thread
+const LOST = { cells: 6, cost: 5 } // so much cost in so few cells: the thread is lost
 
 // The reader on this device gives the odds of each character instead of a text (see ink.js).
 // There every legal move stays possible, because one illegible box must not end the search,
@@ -186,6 +186,7 @@ function findNotes(moves, costs) {
  *   'fixed'    misread, and corrected because only this fits the rest of the game
  *   'problem'  the player has to say what was played here
  *   'pending'  cannot be checked until the problem before it is settled
+ *   `illegal` says that what was read is no move in this position, however loosely it may be written.
  *   The result can be longer than the input: a move that seems to have been left off the
  *   sheet is added with `missing: true` and status 'problem'. It can also be shorter: notes
  *   after the last move are left out. For a problem, `san` is only the best guess, there to
@@ -202,7 +203,7 @@ export function reconstructGame(input) {
   for (let n = beam[0].node; n; n = n.prev) path.unshift(n)
   const alternatives = findAlternatives(path, [...rivals, ...beam.slice(1)])
 
-  // Where we lost the thread, everything from the first cell that did not fit is guesswork.
+  // Where the thread is lost, everything from the first cell that did not fit is guesswork.
   const misfit = lostAt === undefined ? -1 : path.findIndex((n) => n.index >= lostAt && n.cost > SAME_MOVE)
   const stuckAt = impossibleAt ?? path[misfit]?.index ?? input.length
   if (misfit >= 0) path = path.slice(0, misfit)
@@ -227,6 +228,11 @@ export function reconstructGame(input) {
       .sort((a, b) => a.cost - b.cost)
     const sans = [...first, ...nearest.slice(0, 5).map((o) => o.move)].map(sanOf)
     return [...new Set(sans.filter(Boolean))].slice(0, 5)
+  }
+  const isIllegal = (raw) => {
+    const reading = cleanReading(raw)
+    const without = reading.replace('x', '') // an "x" too many is only a slip
+    return !!reading && !legalMoves(pos).some((move) => Math.min(matchCost(reading, move), matchCost(without, move)) <= SAME_MOVE)
   }
 
   const moves = path.map((n, k) => {
@@ -256,13 +262,14 @@ export function reconstructGame(input) {
     const clueless = empty && rivalMoves.filter((r) => r.behind < TIE).length >= FEW
     entry.suggestions = clueless ? [] : suggest(n.forgotten ? -1 : n.index, [n.move, ...rivalMoves.slice(0, 3).map((r) => r.move)])
     entry.san = sanOf(n.move)
+    entry.illegal = isIllegal(entry.raw)
     chess.move(entry.san)
     pos = play(pos, n.move)
     return entry
   })
   for (let i = stuckAt; i < input.length; i += 1) {
     const here = i === stuckAt
-    const entry = { ...input[i], san: input[i].locked || input[i].raw || '', status: here ? 'problem' : 'pending' }
+    const entry = { ...input[i], san: input[i].locked || input[i].raw || '', status: here ? 'problem' : 'pending', illegal: here && isIllegal(input[i].raw) }
     entry.suggestions = here ? suggest(i) : []
     if (here) delete entry.locked // that move cannot have been played here
     moves.push(entry)

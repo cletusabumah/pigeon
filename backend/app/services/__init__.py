@@ -1,11 +1,13 @@
 import json
+import logging
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
-from sqlalchemy import delete, select
+from sqlalchemy import and_, delete, exists, or_, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import aliased, selectinload
 
 from app.config import settings
 from app.models import (
@@ -22,6 +24,7 @@ from app.ocr import get_ocr_provider
 from app.parsing import parse_move_lines
 from app.pgn.validator import build_pgn, validate_move_sequence
 from app.schemas import (
+    CheckedGame,
     FieldWithConfidence,
     GameReviewResponse,
     MoveCorrection,
@@ -32,6 +35,7 @@ from app.schemas import (
     ValidationResponse,
 )
 
+logger = logging.getLogger(__name__)
 
 
 class UploadService:
@@ -47,31 +51,72 @@ class UploadService:
         original_filename: str | None,
         game_id: uuid.UUID | None = None,
     ) -> ScoresheetUpload:
-        self.storage_dir.mkdir(parents=True, exist_ok=True)
-
-        upload_id = uuid.uuid4()
-        ext = _extension_for_mime(mime_type)
-        storage_path = self.storage_dir / f"{upload_id}{ext}"
-        storage_path.write_bytes(file_bytes)
-
         upload = ScoresheetUpload(
-            id=upload_id,
             game_id=game_id,
-            storage_path=str(storage_path),
             mime_type=mime_type,
             original_filename=original_filename,
             status=UploadStatus.PENDING,
         )
-        self.db.add(upload)
-        await self.db.commit()
+        await self.commit_with_photo(upload, file_bytes)
         await self.db.refresh(upload)
         return upload
+
+    async def commit_with_photo(self, upload: ScoresheetUpload, file_bytes: bytes) -> None:
+        """Store a photo and commit. If the database refuses, the photo does not stay behind."""
+        self.storage_dir.mkdir(parents=True, exist_ok=True)
+        path = self.storage_dir / f"{uuid.uuid4()}{_extension_for_mime(upload.mime_type)}"
+        upload.storage_path = str(path)
+        self.db.add(upload)
+        try:
+            path.write_bytes(file_bytes)
+            await self.db.commit()
+        except BaseException:
+            path.unlink(missing_ok=True)
+            raise
 
     async def get_upload(self, upload_id: uuid.UUID) -> ScoresheetUpload | None:
         result = await self.db.execute(
             select(ScoresheetUpload).where(ScoresheetUpload.id == upload_id)
         )
         return result.scalar_one_or_none()
+
+    async def scan(
+        self, scan_id: uuid.UUID, file_bytes: bytes, mime_type: str, original_filename: str | None
+    ) -> uuid.UUID:
+        """Read a photo and open its game for review. Returns the id of the game.
+
+        The photo is stored together with the game, so one that cannot be read does not stay behind.
+        The app chooses the id. If it sends a photo again, because an answer got lost, the game is here already.
+        """
+        ocr_result = None
+        while (known := await self.get_upload(scan_id)) is None:
+            await self.db.commit()  # reading takes a while, and needs no connection
+            ocr_result = ocr_result or await self._read(file_bytes, mime_type)
+            if not ocr_result.moves:
+                raise ValueError("No moves were found in this photo.")
+            upload = ScoresheetUpload(
+                id=scan_id,
+                mime_type=mime_type,
+                original_filename=original_filename,
+                status=UploadStatus.COMPLETED,
+                ocr_provider=ocr_result.provider,
+                ocr_raw_json=_ocr_result_to_dict(ocr_result),
+                ocr_completed_at=datetime.now(UTC),
+            )
+            game = await self._get_or_create_game(upload, ocr_result)
+            await self._apply_ocr_to_game(game, ocr_result)
+            upload.game_id = game.id
+            try:
+                await self.commit_with_photo(upload, file_bytes)
+            except IntegrityError:
+                await self.db.rollback()  # the same photo was still being read, and that was done first
+        return known.game_id
+
+    async def _read(self, image_bytes: bytes, mime_type: str):
+        ocr_result = await get_ocr_provider().extract(image_bytes, mime_type=mime_type)
+        if not ocr_result.moves:
+            ocr_result.moves = parse_move_lines(ocr_result.lines)  # Tesseract returns only text
+        return ocr_result
 
     async def process_upload(self, upload_id: uuid.UUID) -> ScoresheetUpload:
         upload = await self.get_upload(upload_id)
@@ -82,12 +127,7 @@ class UploadService:
         await self.db.commit()
 
         try:
-            provider = get_ocr_provider()
-            image_bytes = Path(upload.storage_path).read_bytes()
-            ocr_result = await provider.extract(image_bytes, mime_type=upload.mime_type)
-            if not ocr_result.moves:
-                ocr_result.moves = parse_move_lines(ocr_result.lines)  # Tesseract returns only text
-
+            ocr_result = await self._read(Path(upload.storage_path).read_bytes(), upload.mime_type)
             upload.ocr_provider = ocr_result.provider
             upload.ocr_raw_json = _ocr_result_to_dict(ocr_result)
             upload.status = UploadStatus.COMPLETED
@@ -228,7 +268,7 @@ class ReviewService:
         )
 
     async def update_moves(self, game_id: uuid.UUID, payload: ReviewUpdateRequest) -> GameReviewResponse:
-        game = await self._load_game(game_id)
+        game = await self._load_game(game_id, lock=True)
         if game is None:
             raise ValueError(f"Game {game_id} not found")
 
@@ -294,7 +334,7 @@ class ReviewService:
         return await self.get_game_for_review(game_id)
 
     async def verify_game(self, game_id: uuid.UUID) -> GameReviewResponse:
-        game = await self._load_game(game_id)
+        game = await self._load_game(game_id, lock=True)
         if game is None:
             raise ValueError(f"Game {game_id} not found")
 
@@ -321,6 +361,125 @@ class ReviewService:
         await self.db.commit()
         return await self.get_game_for_review(game_id)
 
+    async def save_game(
+        self,
+        game_id: uuid.UUID,
+        checked: CheckedGame,
+        photo: tuple[bytes, str, str | None] | None = None,
+        *,
+        unsaved_only: bool = False,
+    ) -> bool:
+        """Put a checked game in the archive in one step. `photo` is the picture with its type and file name.
+
+        Returns False if something else has happened to the game in the meantime: it is in the archive in another
+        version than the one that this `replaces`, or, with `unsaved_only`, it is not waiting for review any more.
+        """
+        if not validate_move_sequence(checked.moves).legal:
+            raise ValueError("Cannot save a game with an illegal move")
+
+        while (game := await self._load_game(game_id, lock=True)) is None:
+            if unsaved_only:
+                return False
+            self.db.add(Game(id=game_id))
+            try:
+                await self.db.flush()
+            except IntegrityError:
+                await self.db.rollback()  # another tab saves the same game at this moment
+
+        players, event = {game.white_player, game.black_player} - {None}, game.event
+        pgn = build_pgn(
+            white=checked.white_name or "?",
+            black=checked.black_name or "?",
+            moves=checked.moves,
+            result=checked.result,
+            event=checked.event_name,
+            site=event.location if event and checked.event_name else None,
+            date=checked.date.isoformat().replace("-", ".") if checked.date else None,
+            round_num=checked.round,
+            board_num=checked.board,
+            section=checked.section,
+        )
+        if game.status == GameStatus.VERIFIED:
+            if game.pgn == pgn:
+                return True  # it was sent twice
+            if unsaved_only or game.pgn != checked.replaces:
+                return False
+
+        game.white_player = _player(game.white_player, checked.white_name)
+        game.black_player = _player(game.black_player, checked.black_name)
+        game.event = _event(event, checked.event_name, checked.section)
+        game.result, game.round, game.board = checked.result, checked.round, checked.board
+        game.moves = [
+            GameMove(ply=ply, san=san, confidence=1.0, source=MoveSource.MANUAL)
+            for ply, san in enumerate(checked.moves, start=1)
+        ]
+        game.pgn = pgn
+        game.status = GameStatus.VERIFIED
+        await self.db.flush()
+        await self._delete_players_without_games(players - {game.white_player, game.black_player})
+        if event and event is not game.event:
+            await self._delete_event_without_games(event)
+
+        replaced = list(game.uploads) if photo else []
+        for upload in replaced:
+            await self.db.delete(upload)
+        if photo:
+            picture, mime_type, filename = photo
+            new = ScoresheetUpload(
+                game_id=game.id, mime_type=mime_type, original_filename=filename, status=UploadStatus.COMPLETED
+            )
+            await UploadService(self.db).commit_with_photo(new, picture)
+        else:
+            await self.db.commit()
+        _remove_photos(replaced)
+        return True
+
+    async def delete_game(self, game_id: uuid.UUID, *, unsaved_only: bool = False) -> bool:
+        """Delete a game for good, with all that only this game had: moves, photos, players and tournament.
+
+        A player with a federation ID stays. With `unsaved_only`, so does a verified game, and this returns False.
+        """
+        game = await self._load_game(game_id, lock=True) or await self._game_being_added(game_id)
+        if game is None:
+            raise ValueError(f"Game {game_id} not found")
+        if unsaved_only and game.status == GameStatus.VERIFIED:
+            return False
+
+        uploads = list(game.uploads)
+        players, event = {game.white_player, game.black_player} - {None}, game.event
+        for upload in uploads:
+            await self.db.delete(upload)
+        await self.db.delete(game)
+        await self.db.flush()
+        await self._delete_players_without_games(players)
+        if event:
+            await self._delete_event_without_games(event)
+        await self.db.commit()
+        _remove_photos(uploads)  # last, so that no photo is gone while its game is still there
+        return True
+
+    async def _delete_players_without_games(self, players: set[Player]) -> None:
+        """A player with a federation ID stays."""
+        ids = [player.id for player in players if not (player.uscf_id or player.fide_id)]
+        # When the last two games of a player go at once, the second one waits here until the first one is gone.
+        await self.db.execute(select(Player.id).where(Player.id.in_(ids)).order_by(Player.id).with_for_update())
+        has_games = exists().where(or_(Game.white_player_id == Player.id, Game.black_player_id == Player.id))
+        await self.db.execute(delete(Player).where(Player.id.in_(ids), ~has_games))
+
+    async def _delete_event_without_games(self, event: Event) -> None:
+        """Its whole tournament goes too if no game is left there.
+
+        Saving gives every game an event of its own, so a tournament is all events of one name.
+        """
+        name = event.name
+        # As above, the second one of two games waits here.
+        await self.db.execute(select(Event.id).where(Event.name == name).order_by(Event.id).with_for_update())
+        its_events = aliased(Event)
+        has_games = exists().where(Game.event_id == its_events.id, its_events.name == name)
+        in_use = exists().where(Game.event_id == event.id)
+        gone = or_(~has_games, and_(Event.id == event.id, ~in_use))
+        await self.db.execute(delete(Event).where(Event.name == name, gone))
+
     async def get_pgn_export(self, game_id: uuid.UUID) -> tuple[str, str]:
         """Return PGN text and a suggested download filename for a verified game."""
         game = await self._load_game(game_id)
@@ -330,7 +489,22 @@ class ReviewService:
             raise ValueError("PGN not available — verify the game first")
         return game.pgn, f"pigeon-{game_id}.pgn"
 
-    async def _load_game(self, game_id: uuid.UUID) -> Game | None:
+    async def _game_being_added(self, game_id: uuid.UUID) -> Game | None:
+        """A game that another request is just saving for the first time. Until that is done, nobody else can see it."""
+        self.db.add(Game(id=game_id))
+        try:
+            await self.db.flush()  # waits for the other request, and then fails because the game is there
+        except IntegrityError:
+            await self.db.rollback()
+            return await self._load_game(game_id, lock=True)
+        await self.db.rollback()
+        return None
+
+    async def _load_game(self, game_id: uuid.UUID, *, lock: bool = False) -> Game | None:
+        """With `lock`, nobody else can change or delete the game until this request is done."""
+        if lock:
+            # A write that changes nothing. SELECT … FOR UPDATE would not lock anything in SQLite.
+            await self.db.execute(update(Game).where(Game.id == game_id).values(status=Game.status))
         result = await self.db.execute(
             select(Game)
             .where(Game.id == game_id)
@@ -355,6 +529,28 @@ def build_process_upload_response(upload: ScoresheetUpload):
         raw_text=ocr_data.get("raw_text"),
         lines=ocr_data.get("lines", []),
     )
+
+
+def _remove_photos(uploads: list[ScoresheetUpload]) -> None:
+    """By now the game is saved or deleted, so a photo that cannot be removed must not look like a failure."""
+    for upload in uploads:
+        try:
+            Path(upload.storage_path).unlink(missing_ok=True)
+        except OSError:
+            logger.warning("Could not remove the photo %s", upload.storage_path, exc_info=True)
+
+
+def _player(current: Player | None, name: str | None) -> Player | None:
+    """The player by this name. A new name makes a new entry, because other games may have the old one."""
+    if current and current.name == name:
+        return current
+    return Player(name=name) if name else None
+
+
+def _event(current: Event | None, name: str | None, section: str | None) -> Event | None:
+    if current and (current.name, current.section) == (name, section):
+        return current
+    return Event(name=name, section=section, location=current.location if current else None) if name else None
 
 
 def _extension_for_mime(mime_type: str) -> str:

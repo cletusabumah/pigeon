@@ -4,6 +4,8 @@ import { openingKeyFromMoves } from './pgnReplay.js'
 export const POINTS = { '1-0': [1, 0], '0-1': [0, 1], '1/2-1/2': [0.5, 0.5] }
 export const NO_EVENT = 'Unsorted'
 
+export const plural = (count, word) => `${count} ${word}${count === 1 ? '' : 's'}`
+
 /** The moves of a PGN that Pigeon wrote. Much faster than playing it through, so fine for long lists. */
 export function sansOf(pgn) {
   return pgn
@@ -39,6 +41,17 @@ export function describeGames({ events, games, players }) {
       savedAt: g.created_at,
     }))
     .sort((a, b) => (b.date || b.savedAt).localeCompare(a.date || a.savedAt))
+}
+
+/**
+ * The tournament that would have no games left without this one, or nothing if it has others.
+ * A list, because the server can have several entries by the same name.
+ */
+export function emptiedBy(game, { events, games }) {
+  const nameOf = (g) => events.find((e) => e.id === g?.event_id)?.name
+  const name = nameOf(game)
+  if (!name || games.some((g) => g.id !== game.id && nameOf(g) === name)) return []
+  return events.filter((e) => e.name === name)
 }
 
 /** A date as people write it where they live. Often only the year of a game is known. */
