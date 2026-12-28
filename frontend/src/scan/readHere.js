@@ -5,14 +5,14 @@ const waiting = new Map()
 
 function startWorker() {
   worker = new Worker(new URL('./readHere.worker.js', import.meta.url), { type: 'module' })
-  worker.onmessage = ({ data: { id, rows, cells, error } }) => {
+  worker.onmessage = ({ data: { id, rows, cells, error, code } }) => {
     const { onProgress, resolve, reject } = waiting.get(id)
     if (rows) {
       onProgress(rows)
       return
     }
     waiting.delete(id)
-    if (error) reject(new Error(error))
+    if (error) reject(Object.assign(new Error(error), { code }))
     else resolve(cells)
   }
   worker.onerror = () => {

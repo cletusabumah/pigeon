@@ -16,3 +16,24 @@ export async function readInTurn(ids, find, read) {
   }
   return count
 }
+
+/**
+ * A phone that is held flat over a sheet often does not know which way is up, and saves the photo
+ * turned. So if there is no game to be seen, this tries the other ways round.
+ * @param {number} turns  quarter turns clockwise, to begin with
+ * @param {(turns: number) => Promise<object>} read
+ * @returns {Promise<{ game: object, turns: number }>}
+ */
+export async function readAnyWayUp(turns, read) {
+  let first
+  for (const more of [0, 1, 3, 2]) {
+    const tried = (turns + more) % 4
+    try {
+      return { game: await read(tried), turns: tried }
+    } catch (error) {
+      if (!first && error.code !== 'unreadable') throw error
+      first ??= error
+    }
+  }
+  throw first
+}

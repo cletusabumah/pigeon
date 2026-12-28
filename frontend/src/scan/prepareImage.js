@@ -90,7 +90,7 @@ export async function prepareImage(file, turns = 0) {
   if (Math.max(width, height) < 1200) warning = 'This photo is small, so the writing may be hard to read.'
   else if (light < 90) warning = 'This photo is dark. More light will give a better reading.'
   else if (sharp < 0.4) warning = 'This photo looks blurred. A sharper one will give a better reading.'
-  else if (canvas.width > canvas.height * 1.05) warning = 'Is the sheet lying on its side? Turn it upright first.'
+  else if (canvas.width > canvas.height * 1.05) warning = 'Is the sheet lying on its side? Reading goes faster if you turn it upright.'
 
   const blob = await new Promise((done) => canvas.toBlob(done, 'image/jpeg', 0.9))
   if (!blob) throw new Error('This photo is too large for this browser to handle.')

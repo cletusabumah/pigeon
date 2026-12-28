@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { readInTurn } from './queue.js'
+import { readAnyWayUp, readInTurn } from './queue.js'
 
 /** Reads the photos a, b and c, and changes the list while the first one is being read. */
 async function readWhile(change) {
@@ -27,4 +27,26 @@ test('leaves out photos that were read before, and carries on after a failure', 
   const read = []
   const count = await readInTurn(['a', 'b', 'c'], (id) => photos.find((p) => p.id === id), async ({ id }) => read.push(id) > 1)
   assert.deepEqual([read, count], [['b', 'c'], 1])
+})
+
+test('turns a photo until there is a game to be seen', async () => {
+  const unreadable = Object.assign(new Error('nothing there'), { code: 'unreadable' })
+  const tried = []
+  const readable = (upright) => async (turns) => {
+    tried.push(turns)
+    if (turns !== upright) throw unreadable
+    return 'game'
+  }
+  assert.deepEqual(await readAnyWayUp(1, readable(0)), { game: 'game', turns: 0 })
+  assert.deepEqual(tried, [1, 2, 0])
+  await assert.rejects(readAnyWayUp(0, readable(9)), unreadable)
+})
+
+test('does not turn a photo when the problem is something else', async () => {
+  let count = 0
+  await assert.rejects(readAnyWayUp(0, async () => {
+    count += 1
+    throw new Error('no connection')
+  }), /no connection/)
+  assert.equal(count, 1)
 })

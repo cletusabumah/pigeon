@@ -23,15 +23,17 @@ const PATCHES = [0.3, 0.7] // where the two patches are, as shares of the width 
 /**
  * A photo of a sheet with two blocks of moves and a number in front of every row. Instead of
  * handwriting, a box gets two grey patches that say which text of the list it holds.
- * The lines between the rows start with number `firstLine`, counted from the top.
+ * The lines between the rows start with number `firstLine`, counted from the top. With `fold`, the
+ * sheet has a crease in the middle, and gets wider below it by that share of its width.
  */
-export function drawSheet({ rows = 30, tilt = 0.02, header = 1, firstLine = 0, texts }) {
+export function drawSheet({ rows = 30, tilt = 0.02, header = 1, firstLine = 0, fold = 0, texts }) {
   const [width, height] = [1200, 1500]
   const gray = new Uint8Array(width * height).fill(214)
   const [left, top, wide, high] = [60, 90, 1080, 1320]
   const all = rows + header
   const paint = (u, v, size, level) => {
-    const x = Math.round(left + u * wide + v * high * tilt - size / 2)
+    const spread = (u - 0.5) * fold * Math.max(0, v - 0.5) * 2
+    const x = Math.round(left + (u + spread) * wide + v * high * tilt - size / 2)
     const y = Math.round(top + v * high + (u - 0.5) * wide * tilt - size / 2)
     for (let j = y; j < y + size; j += 1) gray.fill(level, j * width + x, j * width + x + size)
   }

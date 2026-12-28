@@ -42,6 +42,6 @@ onmessage = async ({ data: { id, picture } }) => {
     }
     postMessage({ id, cells: await readPicture(picture, read, (rows) => postMessage({ id, rows })) })
   } catch (error) {
-    postMessage({ id, error: error.message })
+    postMessage({ id, error: error.message, code: error.code })
   }
 }

@@ -78,12 +78,6 @@ function shrink({ gray, width, height }) {
   return { gray: Uint8Array.from(sums, (sum, i) => sum / counts[i]), width: w, height: h, factor }
 }
 
-function transpose(a, width, height) {
-  const out = new Uint8Array(a.length)
-  for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) out[x * height + y] = a[y * width + x]
-  return out
-}
-
 /** For each step across the page and each height, how much it looks like a thin dark line. */
 function findRidges(ink, width, height) {
   const step = width / STEPS
@@ -248,6 +242,151 @@ function evenlySpaced(lines, smallest) {
   return out
 }
 
+const PAD = 0.12 // a column may leave the photo at the bottom, by up to this share of its width
+const SAMPLES = 8 // points at which a column is looked at in every row
+const FAINT = 0.05 // a line this much darker than its surroundings counts half
+const LEAST = 0.2 // how much of a line has to be seen
+const STIFF = 20 // what a bend costs. One sharp fold in the paper is fine, a zigzag is not
+
+/**
+ * Follows the lines between the columns, from row to row. A folded or curled sheet makes them
+ * bend, sometimes sharply. So this compares every path down the page (dynamic programming) and
+ * keeps those that are on something thin and dark in most rows and bend little.
+ * @returns lines like those of traceLines(), with `ys` holding the x at each step down the page
+ */
+function traceColumns(ink, width, height, rows) {
+  const count = rows.length - 1
+  const centre = (row) => lineAt(row, width / 2, width)
+  const spacing = (centre(rows[count]) - centre(rows[0])) / count
+  // Places across the page are counted in units of a few pixels, to keep this fast.
+  const unit = Math.max(1, Math.round(spacing / 20))
+  const pad = Math.round((width * PAD) / unit)
+  const wide = Math.ceil(width / unit) + 2 * pad
+  const most = Math.ceil((spacing * 0.42) / unit) // sideways from one row to the next
+  const turn = Math.ceil((spacing * 0.25) / unit) // and how much that may change
+  const leans = 2 * most + 1
+  const at = rows.map((row) => Float32Array.from({ length: wide }, (_, x) => lineAt(row, Math.max(0, Math.min(width - 1, (x - pad + 0.5) * unit)), width)))
+
+  // How much each place looks like a thin dark line that runs down the page
+  const thin = new Float32Array(wide * height)
+  for (let y = 0; y < height; y += 1) {
+    for (let px = 6; px < width - 6; px += 1) {
+      const i = y * width + px
+      const v = ((ink[i - 1] + 2 * ink[i] + ink[i + 1]) / 4 - Math.max(ink[i - 5], ink[i + 5]) * 0.8) / 255
+      if (v <= 0) continue
+      // Handwriting is darker than a thin printed line, but should not count for much more.
+      const k = y * wide + pad + Math.floor(px / unit)
+      thin[k] = Math.max(thin[k], v / (v + FAINT))
+    }
+  }
+  // How likely a line is that starts at x at the top of a row and leans that much. It should be
+  // there all the way down the row, which hardly any stroke of a pen is.
+  const worth = rows.slice(0, -1).map((_, r) => {
+    const dark = new Float32Array(wide * leans)
+    for (let x = 0; x < wide; x += 1) {
+      const [top, high] = [at[r][x], at[r + 1][x] - at[r][x]]
+      for (let k = 0; k < SAMPLES; k += 1) {
+        const share = 0.12 + (0.76 * (k + 0.5)) / SAMPLES
+        const y = Math.round(top + high * share)
+        if (y < 0 || y >= height) continue
+        for (let lean = 0; lean < leans; lean += 1) {
+          const place = Math.round(x + (lean - most) * share)
+          if (place >= 0 && place < wide) dark[x * leans + lean] += thin[y * wide + place] / SAMPLES
+        }
+      }
+    }
+    return dark.map((v) => v * v)
+  })
+  const bend = Float32Array.from({ length: turn + 1 }, (_, d) => STIFF * ((d * unit) / spacing) ** 2)
+
+  // The best path to each piece from above or from below, itself included, and the lean before it
+  const pass = (fromAbove) => {
+    const score = worth.map((w) => w.slice())
+    const before = worth.map((w) => new Int16Array(w.length))
+    for (let n = 1; n < count; n += 1) {
+      const r = fromAbove ? n : count - 1 - n
+      const last = score[fromAbove ? r - 1 : r + 1]
+      for (let x = 0; x < wide; x += 1) {
+        for (let lean = 0; lean < leans; lean += 1) {
+          let best = -1e9
+          let choice = lean
+          const to = Math.min(leans - 1, lean + turn)
+          for (let other = Math.max(0, lean - turn); other <= to; other += 1) {
+            const place = fromAbove ? x - other + most : x + lean - most
+            if (place < 0 || place >= wide) continue
+            const total = last[place * leans + other] - bend[other > lean ? other - lean : lean - other]
+            if (total > best) {
+              best = total
+              choice = other
+            }
+          }
+          score[r][x * leans + lean] += best
+          before[r][x * leans + lean] = choice
+        }
+      }
+    }
+    return { score, before }
+  }
+
+  const m = count >> 1
+  const lines = []
+  /** Takes the best paths that keep clear of each other, and says whether there were any. */
+  const takeLines = () => {
+    const down = pass(true)
+    const up = pass(false)
+    // The best path through each place in the middle row
+    const paths = Array.from({ length: wide }, (_, x) => {
+      let best = { total: -Infinity }
+      for (let i = x * leans; i < (x + 1) * leans; i += 1) {
+        const total = down.score[m][i] + up.score[m][i] - worth[m][i]
+        if (total > best.total) best = { total, x, lean: i - x * leans }
+      }
+      return best
+    })
+    const found = []
+    for (const { total, x, lean } of paths.sort((a, b) => b.total - a.total)) {
+      if (total < count * LEAST) break
+      const xs = [] // at the top of each row, and at the bottom of the last one
+      const leaning = []
+      for (let r = m, place = x, l = lean; r >= 0; r -= 1) {
+        ;[xs[r], leaning[r]] = [place, l]
+        l = down.before[r][place * leans + l]
+        place -= l - most
+      }
+      for (let r = m; r < count; r += 1) {
+        xs[r + 1] = xs[r] + leaning[r] - most
+        if (r < count - 1) leaning[r + 1] = up.before[r][xs[r] * leans + leaning[r]]
+      }
+      if (found.some((line) => line.xs.some((other, r) => Math.abs(other - xs[r]) * unit < spacing * 0.3))) continue
+      const seen = leaning.map((l, r) => worth[r][xs[r] * leans + l])
+      if (seen.reduce((sum, v) => sum + v, 0) > count * LEAST) found.push({ xs, seen })
+    }
+    // The next ones must not run along these.
+    const near = Math.round((spacing * 0.2) / unit)
+    for (const { xs } of found) {
+      for (let r = 0; r < count; r += 1) {
+        const centre = (xs[r] + xs[r + 1]) >> 1
+        worth[r].fill(-1, Math.max(0, centre - near) * leans, Math.max(0, Math.min(wide, centre + near + 1)) * leans)
+      }
+    }
+    lines.push(...found)
+    return found.length > 0
+  }
+  for (let round = 0; round < 4 && takeLines(); round += 1);
+
+  return lines.map(({ xs, seen }) => {
+    const heights = xs.map((x, r) => at[r][Math.max(0, Math.min(wide - 1, x))])
+    const ys = Float32Array.from({ length: STEPS }, (_, s) => {
+      const y = ((s + 0.5) / STEPS) * height
+      let r = 0
+      while (r < count - 1 && heights[r + 1] < y) r += 1
+      const x = xs[r] + ((xs[r + 1] - xs[r]) * (y - heights[r])) / (heights[r + 1] - heights[r])
+      return (x - pad + 0.5) * unit
+    })
+    return { ys, strength: seen.reduce((sum, v) => sum + Math.max(0, v), 0) / count }
+  })
+}
+
 /**
  * Picks the column lines that enclose pairs of equally wide boxes: White's and Black's. Some
  * sheets have a narrower column for the clock time between the two.
@@ -364,6 +503,17 @@ export function placeOf(picture, top, bottom, columns, options = {}) {
   return { left: sides[0] / width, top: y / height, width: wide / width, height: high / height, shape: wide / high }
 }
 
+/** Whether something is printed in most rows of a column. A faint line in the margin can look like one. */
+function hasNumbers(picture, rows, column) {
+  let inked = 0
+  for (let r = 0; r < rows.length - 1; r += 1) {
+    const { data } = cutBox(picture, rows[r], rows[r + 1], column, { from: 0.1, to: 0.9, strip: -0.15, tall: 24 })
+    const paper = [...data].sort((a, b) => a - b)[Math.floor(data.length * 0.8)]
+    if (data.filter((v) => v < paper * 0.75).length > data.length * 0.02) inked += 1
+  }
+  return inked > (rows.length - 1) * 0.5
+}
+
 /** Where the printed move numbers end inside White's boxes, as a share of their width. */
 function numbersEnd(picture, rows, white) {
   const PARTS = 60
@@ -403,11 +553,7 @@ export function findTable(picture) {
   if (rows.length < 8) return null
 
   const [top, bottom] = [middle(rows[0].ys), middle(rows.at(-1).ys)]
-  const columns = traceLines(transpose(ink, width, height), height, width).filter((line) => {
-    const start = Math.max((line.from / STEPS) * height, top)
-    const end = Math.min(((line.to + 1) / STEPS) * height, bottom)
-    return end - start > (bottom - top) * 0.55 && line.hits > (line.to - line.from + 1) * 0.6
-  })
+  const columns = traceColumns(ink, width, height, rows)
   if (columns.length < 3) return null
   const blocks = pairColumns(columns, (bottom - top) / (rows.length - 1), width)
   if (!blocks.length) return null
@@ -418,6 +564,9 @@ export function findTable(picture) {
   }
   return {
     rows,
-    blocks: blocks.map((b) => ({ ...b, numbersEnd: b.numbers ? 0 : numbersEnd(picture, rows, b.white) })),
+    blocks: blocks.map(({ numbers, ...boxes }) => {
+      if (numbers && hasNumbers(picture, rows, numbers)) return { ...boxes, numbers, numbersEnd: 0 }
+      return { ...boxes, numbers: null, numbersEnd: numbersEnd(picture, rows, boxes.white) }
+    }),
   }
 }
