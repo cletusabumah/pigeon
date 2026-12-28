@@ -220,9 +220,11 @@ export async function readPicture(picture, read, onProgress) {
     throw new Error(`The first move in this photo is number ${(start >> 1) + 1}. Pigeon can only check games from move 1 so far, so the top of the table has to be in view.`)
   }
   const written = cutAtTheEnd(cells)
-  // On the messiest of 206 real sheets, 6 of 10 boxes look like moves. Upside down, it is less than half.
+  // On the messiest of 206 real sheets, 6 of 10 boxes look like moves. Upside down, it is hardly
+  // ever half, and then the game does not begin with a possible first move.
   const filled = written.filter((cell) => !cell.empty)
-  if (filled.length < 4 || filled.filter(({ ink }) => isMove(ink)).length < filled.length / 2) {
+  const share = filled.filter(({ ink }) => isMove(ink)).length / filled.length
+  if (filled.length < 4 || share < 0.5 || (share < 0.7 && !FIRST_MOVE.test(written[0].raw))) {
     throw unreadable('Pigeon could not read the moves in this photo. Try a sharper, closer photo in good light, with the sheet as flat as possible.')
   }
   return written.map(({ raw, ink, empty, box: place }) => (empty ? { raw: '', box: place } : { raw, ink, box: place }))
