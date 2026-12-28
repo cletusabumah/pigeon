@@ -160,30 +160,10 @@ class UploadService:
             game.result = headers["result"]
 
         await self.db.execute(delete(GameMove).where(GameMove.game_id == game.id))
-        ply = 1
-        for candidate in ocr_result.moves:
-            if candidate.white:
-                self.db.add(
-                    GameMove(
-                        game_id=game.id,
-                        ply=ply,
-                        san=candidate.white,
-                        confidence=candidate.white_confidence,
-                        source=MoveSource.OCR,
-                    )
-                )
-                ply += 1
-            if candidate.black:
-                self.db.add(
-                    GameMove(
-                        game_id=game.id,
-                        ply=ply,
-                        san=candidate.black,
-                        confidence=candidate.black_confidence,
-                        source=MoveSource.OCR,
-                    )
-                )
-                ply += 1
+        for ply, (san, confidence) in enumerate(_in_order_of_play(ocr_result.moves), start=1):
+            self.db.add(
+                GameMove(game_id=game.id, ply=ply, san=san, confidence=confidence, source=MoveSource.OCR)
+            )
 
         game.status = GameStatus.NEEDS_REVIEW
 
@@ -417,6 +397,25 @@ def _avg_confidence(moves: list[GameMove], *, color: str) -> float | None:
     if not confidences:
         return None
     return sum(confidences) / len(confidences)
+
+
+def _in_order_of_play(candidates) -> list[tuple[str, float]]:
+    """White and Black in turn. A move that could not be read leaves a gap (""), so that the moves
+    after it keep their color and the player is asked what was played.
+    """
+    moves: list[tuple[str, float]] = []
+    gap = ("", 0.0)
+    for candidate in candidates:
+        blacks_turn = len(moves) % 2 == 1
+        if candidate.white:
+            if blacks_turn:
+                moves.append(gap)
+            moves.append((candidate.white, candidate.white_confidence))
+        elif candidate.black and not blacks_turn:
+            moves.append(gap)
+        if candidate.black:
+            moves.append((candidate.black, candidate.black_confidence))
+    return moves
 
 
 def _moves_to_pairs(moves: list[GameMove], validation) -> list[MovePairReview]:

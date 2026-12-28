@@ -51,3 +51,29 @@ async def test_process_parses_lines_into_game(client, sample_png, monkeypatch):
         "4. Nxd4 Nf6",
         "5. Nc3 a6",
     ]
+
+
+@pytest.mark.parametrize(
+    ("second_row", "expected"),
+    [
+        (["2. Nf3 Nc6"], [("Nf3", "Nc6"), ("Bb5", "a6")]),
+        (["2. Nf3", "2... Nc6"], [("Nf3", "Nc6"), ("Bb5", "a6")]),
+        (["2. —— Nc6"], [("", "Nc6"), ("Bb5", "a6")]),
+        (["2... Nc6"], [("", "Nc6"), ("Bb5", "a6")]),
+        (["2. Nf3 ——"], [("Nf3", ""), ("Bb5", "a6")]),
+    ],
+)
+async def test_a_missing_move_leaves_a_gap(client, sample_png, monkeypatch, second_row, expected):
+    """The moves after it must not slip into the other player's column."""
+    from app.ocr.base import OcrResult
+    from app.ocr.tesseract import TesseractOcrProvider
+
+    async def fake_extract(self, image_bytes: bytes, *, mime_type: str):
+        return OcrResult(provider="tesseract", lines=["1. e4 e5", *second_row, "3. Bb5 a6"])
+
+    monkeypatch.setattr(TesseractOcrProvider, "extract", fake_extract)
+    monkeypatch.setattr(settings, "ocr_provider", "tesseract")
+    upload = await client.post("/api/v1/uploads", files={"file": ("sheet.png", io.BytesIO(sample_png), "image/png")})
+    game_id = (await client.post(f"/api/v1/uploads/{upload.json()['id']}/process")).json()["game_id"]
+    pairs = (await client.get(f"/api/v1/games/{game_id}/review")).json()["moves"]
+    assert [(p["white"]["san"], p["black"]["san"]) for p in pairs] == [("e4", "e5"), *expected]
