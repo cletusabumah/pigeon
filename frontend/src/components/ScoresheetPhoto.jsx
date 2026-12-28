@@ -4,23 +4,27 @@ import Icon from './Icon'
 /** The photo of a sheet. `box` frames the move that is open, given as shares of the photo. */
 export default function ScoresheetPhoto({ src, box }) {
   const [zoomed, setZoomed] = useState(false)
+  const [loaded, setLoaded] = useState(false) // its size is not known before
   const frame = useRef(null)
+  // The middle of the box as numbers: checking the game again makes a new box, and the photo should stay where it is.
+  const x = box && box.left + box.width / 2
+  const y = box && box.top + box.height / 2
 
   useEffect(() => {
-    if (!box) return
+    if (!loaded || x == null) return
     const { scrollWidth, scrollHeight, clientWidth, clientHeight } = frame.current
     frame.current.scrollTo({
-      left: (box.left + box.width / 2) * scrollWidth - clientWidth / 2,
-      top: (box.top + box.height / 2) * scrollHeight - clientHeight / 2,
+      left: x * scrollWidth - clientWidth / 2,
+      top: y * scrollHeight - clientHeight / 2,
       behavior: 'smooth',
     })
-  }, [box, zoomed])
+  }, [loaded, x, y, zoomed])
 
   return (
     <div className="photo">
       <div className="photo-frame" ref={frame} role="region" aria-label="Photo of the scoresheet" tabIndex={0}>
         <div className={`photo-sheet${zoomed ? ' zoomed' : ''}`}>
-          <img src={src} alt="The scoresheet as you photographed it" />
+          <img src={src} alt="The scoresheet as you photographed it" onLoad={() => setLoaded(true)} />
           {box && (
             <span
               className="photo-box"

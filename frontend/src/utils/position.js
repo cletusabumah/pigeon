@@ -1,6 +1,5 @@
 import { Chess } from 'chess.js'
 
-const FULL_SET = { Q: 1, R: 2, B: 2, N: 2, P: 8 }
 const WORTH = { Q: 9, R: 5, B: 3, N: 3, P: 1 }
 
 /** The squares of a position from a8 to h1: 'wK', 'bP' and so on, or null if nothing is there. */
@@ -13,14 +12,16 @@ export function squaresOf(fen) {
     .map((letter) => (letter === ' ' ? null : (letter === letter.toUpperCase() ? 'w' : 'b') + letter.toUpperCase()))
 }
 
-/** The board before the first move and after each one. Ends before a move that is not possible. */
+/** The board before the first move and after each one, and what was taken by then. Ends before a move that is not possible. */
 export function playThrough(sans) {
   const chess = new Chess()
-  const steps = [{ fen: chess.fen() }]
+  const steps = [{ fen: chess.fen(), taken: [] }]
   for (const san of sans) {
     try {
-      const { from, to } = chess.move(san)
-      steps.push({ fen: chess.fen(), from, to })
+      const { from, to, color, captured } = chess.move(san)
+      const piece = captured && (color === 'w' ? 'b' : 'w') + captured.toUpperCase()
+      const before = steps.at(-1).taken
+      steps.push({ fen: chess.fen(), from, to, taken: piece ? [...before, piece] : before })
     } catch {
       break
     }
@@ -28,11 +29,10 @@ export function playThrough(sans) {
   return steps
 }
 
-/** The pieces that each side has taken, most valuable first, and by how many points White is ahead. */
-export function captured(fen) {
-  const left = squaresOf(fen)
-  const count = (piece) => left.filter((p) => p === piece).length
-  const lost = (color) => Object.entries(FULL_SET).flatMap(([type, all]) => Array(Math.max(0, all - count(color + type))).fill(color + type))
-  const points = (color) => Object.entries(WORTH).reduce((sum, [type, worth]) => sum + worth * count(color + type), 0)
+/** What each side has taken at a step of playThrough, most valuable first, and by how many points White is ahead. */
+export function captured({ fen, taken }) {
+  const squares = squaresOf(fen)
+  const lost = (color) => Object.keys(WORTH).flatMap((type) => taken.filter((piece) => piece === color + type))
+  const points = (color) => squares.reduce((sum, piece) => sum + ((piece?.[0] === color && WORTH[piece[1]]) || 0), 0)
   return { byWhite: lost('b'), byBlack: lost('w'), lead: points('w') - points('b') }
 }

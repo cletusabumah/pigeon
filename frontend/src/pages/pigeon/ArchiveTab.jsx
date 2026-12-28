@@ -3,7 +3,7 @@ import { api } from '../../api/client'
 import Empty from '../../components/Empty'
 import GameList from '../../components/GameList'
 import Icon from '../../components/Icon'
-import Loading from '../../components/Loading'
+import OpeningGames from '../../components/OpeningGames'
 import { ON_PAGES } from '../../config'
 import { usePigeon } from '../../context/PigeonContext'
 import { downloadText } from '../../utils/chessMoves'
@@ -98,7 +98,7 @@ export default function ArchiveTab() {
       </>
     )
   }
-  if (!archive.loaded) return <Loading>Opening your games…</Loading>
+  if (!archive.loaded) return <OpeningGames title={title} />
 
   const replayed = games.find((g) => g.id === gameId)
   if (replayed) return <ReplayPanel key={replayed.id} game={replayed} onClose={() => openTab('archive')} />

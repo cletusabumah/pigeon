@@ -23,7 +23,9 @@ function PlayerForm() {
       className="panel"
       onSubmit={(e) => {
         e.preventDefault()
-        saveProfile(draft)
+        const tidy = Object.fromEntries(Object.entries(draft).map(([key, text]) => [key, text.trim()]))
+        setDraft(tidy)
+        saveProfile(tidy)
       }}
     >
       <div className="panel-head">

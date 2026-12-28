@@ -4,8 +4,8 @@ import ChessBoard from '../../components/ChessBoard'
 import GameList from '../../components/GameList'
 import Hero from '../../components/Hero'
 import Icon from '../../components/Icon'
-import Loading from '../../components/Loading'
 import MoveWithPiece from '../../components/MoveWithPiece'
+import OpeningGames from '../../components/OpeningGames'
 import { usePigeon } from '../../context/PigeonContext'
 import { describeGames, statsFor } from '../../utils/games'
 import { playThrough } from '../../utils/position'
@@ -194,11 +194,22 @@ function Openings({ openings }) {
 
 export default function HomeTab() {
   const { archive, reviewGames, opening, profile, backendOnline, openTab } = usePigeon()
+  const name = profile.name.trim()
   const games = useMemo(() => describeGames(archive), [archive])
-  const stats = useMemo(() => statsFor(games, profile.name), [games, profile.name])
+  const stats = useMemo(() => statsFor(games, name), [games, name])
 
   // Without saved games it takes a moment longer to know whether some are still waiting to be checked.
-  if (backendOnline !== false && (!archive.loaded || (opening && !games.length))) return <Loading>Opening your games…</Loading>
+  if (backendOnline !== false && (!archive.loaded || (opening && !games.length))) {
+    return (
+      <OpeningGames
+        title={
+          <h1 className="page-title">
+            <Icon name="home" size={30} /> Home
+          </h1>
+        }
+      />
+    )
+  }
   if (!games.length && !reviewGames.length) return <Hero onScan={() => openTab('scan')} onPaste={() => openTab('paste')} />
 
   const knowsMe = stats.games > 0 || stats.openings.white.length > 0 || stats.openings.black.length > 0
@@ -212,10 +223,10 @@ export default function HomeTab() {
     <>
       <header className="me">
         <span className="avatar" aria-hidden="true">
-          {profile.name ? profile.name.trim()[0].toUpperCase() : <Icon name="profile" size={34} />}
+          {name ? name[0].toUpperCase() : <Icon name="profile" size={34} />}
         </span>
         <div>
-          <h1>{profile.name || 'Your games'}</h1>
+          <h1>{name || 'Your games'}</h1>
           <p className="me-facts dim">
             <span>{plural(games.length, 'game')} saved</span>
             {ratings.map(([site, rating]) => (
@@ -239,7 +250,7 @@ export default function HomeTab() {
               )}
             </div>
             {games.length ? (
-              <GameList games={games.slice(0, 6)} me={profile.name} onOpen={(game) => openTab(`archive/${game.id}`)} />
+              <GameList games={games.slice(0, 6)} me={name} onOpen={(game) => openTab(`archive/${game.id}`)} />
             ) : (
               <p className="panel-body soft">Games you save after checking them appear here.</p>
             )}
@@ -250,14 +261,14 @@ export default function HomeTab() {
           {knowsMe && <Openings openings={stats.openings} />}
           {!knowsMe && games.length > 0 && (
             <section className="panel panel-body ask-name">
-              <h2>{profile.name ? 'No results yet' : 'Which player are you?'}</h2>
+              <h2>{name ? 'No results yet' : 'Which player are you?'}</h2>
               <p className="soft">
-                {profile.name
-                  ? `No saved game has “${profile.name}” as White or Black. The name in your profile has to be the one in your games.`
+                {name
+                  ? `No saved game has “${name}” as White or Black. The name in your profile has to be the one in your games.`
                   : 'Add your name the way you write it on your scoresheets, and your results and openings appear here.'}
               </p>
               <button type="button" className="btn wide" onClick={() => openTab('profile')}>
-                {profile.name ? 'Change your name' : 'Add your name'}
+                {name ? 'Change your name' : 'Add your name'}
               </button>
             </section>
           )}

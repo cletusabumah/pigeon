@@ -27,7 +27,7 @@ const newId = () => Math.random().toString(36).slice(2)
 const canStore = () => browserApi.health().then(() => true, () => false)
 const isOpen = (move) => move.status === 'problem' || move.status === 'pending'
 const SCREENS = ['home', 'scan', 'paste', 'review', 'archive', 'profile']
-const NOT_LOADED = { events: [], games: [], players: {}, loaded: false }
+const NOT_LOADED = { events: [], games: [], players: {}, loaded: false, error: null }
 
 const PigeonContext = createContext(null)
 
@@ -152,6 +152,7 @@ export function PigeonProvider({ children }) {
 
   const loadArchive = useCallback(async () => {
     if (backendOnline !== true) return
+    setArchive((prev) => (prev.error ? NOT_LOADED : prev))
     try {
       const [events, games, players] = await Promise.all([
         api.listEvents(),
@@ -162,8 +163,9 @@ export function PigeonProvider({ children }) {
       players.forEach((p) => {
         playerMap[p.id] = p
       })
-      setArchive({ events, games, players: playerMap, loaded: true })
+      setArchive({ events, games, players: playerMap, loaded: true, error: null })
     } catch (err) {
+      setArchive((prev) => (prev.loaded ? prev : { ...NOT_LOADED, error: err.message }))
       showToast(`Could not load your games: ${err.message}`)
     }
   }, [backendOnline, showToast])

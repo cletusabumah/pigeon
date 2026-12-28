@@ -48,8 +48,8 @@ export default function ReplayPanel({ game, onClose }) {
   }, [step])
 
   const points = POINTS[game.result]
-  const { fen } = steps[step]
-  const player = (side) => <PlayerBar name={side ? game.black : game.white} color={side ? 'black' : 'white'} fen={fen} score={step === last ? points?.[side] : null} />
+  const now = steps[step]
+  const player = (side) => <PlayerBar name={side ? game.black : game.white} color={side ? 'black' : 'white'} step={now} score={step === last ? points?.[side] : null} />
   const move = (ply) =>
     game.sans[ply] && (
       <button
@@ -76,7 +76,7 @@ export default function ReplayPanel({ game, onClose }) {
       <div className="replay">
         <div className="replay-board">
           {player(flipped ? 0 : 1)}
-          <ChessBoard fen={fen} flipped={flipped} move={steps[step]} slide={slide} label={step ? `The position after ${Math.ceil(step / 2)}${step % 2 ? '. ' : '… '}${game.sans[step - 1]}` : 'The starting position'} />
+          <ChessBoard fen={now.fen} flipped={flipped} move={now} slide={slide} label={step ? `The position after ${Math.ceil(step / 2)}${step % 2 ? '. ' : '… '}${game.sans[step - 1]}` : 'The starting position'} />
           {player(flipped ? 1 : 0)}
         </div>
         <section className="panel replay-panel">

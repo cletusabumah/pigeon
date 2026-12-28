@@ -9,6 +9,7 @@ import { usePigeon } from '../../context/PigeonContext'
 import { isWaiting } from '../../scan/queue'
 import { aboutReader } from '../../scan/readers'
 import { pgnToLocalGame } from '../../utils/chessMoves'
+import { useFileDrop } from '../../utils/useFileDrop'
 
 // On a phone or tablet, taking a photo comes first.
 const HAS_CAMERA = matchMedia('(pointer: coarse)').matches
@@ -55,7 +56,6 @@ function Photos() {
   const { pendingImages: photos, addPendingFiles, clearPending, processPendingImages, openTab, showToast } = usePigeon()
   const library = useRef(null)
   const camera = useRef(null)
-  const [dragging, setDragging] = useState(false)
 
   const reading = photos.findIndex((p) => p.status === 'processing')
   const waiting = photos.filter(isWaiting)
@@ -65,6 +65,7 @@ function Photos() {
     if (pictures.length) addPendingFiles(pictures)
     else if (files.length) showToast('That is not a photo. Pigeon reads pictures, for example JPG or PNG.')
   }
+  const dragging = useFileDrop(add)
   const picker = (ref, options) => (
     <input
       ref={ref}
@@ -94,19 +95,7 @@ function Photos() {
   )
 
   return (
-    <div
-      className={`panel-body scan-photos${dragging ? ' dragging' : ''}`}
-      onDragOver={(e) => {
-        e.preventDefault()
-        setDragging(true)
-      }}
-      onDragLeave={(e) => !e.currentTarget.contains(e.relatedTarget) && setDragging(false)}
-      onDrop={(e) => {
-        e.preventDefault()
-        setDragging(false)
-        add(e.dataTransfer.files)
-      }}
-    >
+    <div className={`panel-body scan-photos${dragging ? ' dragging' : ''}`}>
       {needsCode && <ScanCodeField />}
       {empty ? (
         <div className="drop">

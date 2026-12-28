@@ -19,10 +19,11 @@ test('plays a game through and stops before a move that is not possible', () => 
 })
 
 test('counts what was taken, and who is ahead', () => {
-  const { fen } = playThrough(['e4', 'd5', 'exd5', 'Qxd5', 'Nc3', 'Qxg2', 'Bxg2']).at(-1)
-  assert.deepEqual(captured(fen), { byWhite: ['bQ', 'bP'], byBlack: ['wP', 'wP'], lead: 8 })
+  const last = playThrough(['e4', 'd5', 'exd5', 'Qxd5', 'Nc3', 'Qxg2', 'Bxg2']).at(-1)
+  assert.deepEqual(captured(last), { byWhite: ['bQ', 'bP'], byBlack: ['wP', 'wP'], lead: 8 })
 })
 
-test('does not mind a second queen', () => {
-  assert.deepEqual(captured('QQ2k3/8/8/8/8/8/8/4K3 w - - 0 1').byBlack.filter((p) => p === 'wQ'), [])
+test('does not take a pawn that became a queen for a captured one', () => {
+  const last = playThrough(['h4', 'g5', 'hxg5', 'h6', 'gxh6', 'a6', 'h7', 'a5', 'hxg8=Q']).at(-1)
+  assert.deepEqual(captured(last), { byWhite: ['bN', 'bP', 'bP'], byBlack: [], lead: 13 })
 })

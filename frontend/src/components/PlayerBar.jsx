@@ -2,8 +2,8 @@ import { captured } from '../utils/position'
 import { PIECES } from './pieces'
 
 /** Who sits on this side of the board, and what they have taken so far. */
-export default function PlayerBar({ name, color, fen, score }) {
-  const { byWhite, byBlack, lead } = captured(fen)
+export default function PlayerBar({ name, color, step, score }) {
+  const { byWhite, byBlack, lead } = captured(step)
   const white = color === 'white'
   const ahead = white ? lead : -lead
   return (
