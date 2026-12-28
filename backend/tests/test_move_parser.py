@@ -58,6 +58,11 @@ def test_skip_non_move_line():
     assert parse_move_line("White: Smith, John") is None
     assert parse_move_line("") is None
 
+
+def test_skip_empty_row_read_as_dashes():
+    assert parse_move_line("3. ——_—————") is None
+    assert parse_move_line("4... |") is None
+
 # Step 3: full mock Sicilian (same text as MockOcrProvider)
 
 MOCK_LINES = [

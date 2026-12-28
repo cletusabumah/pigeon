@@ -82,7 +82,7 @@ def _split_move_tokens(move_text: str) -> list[str]:
     When you are ready for stricter parsing, filter tokens with SAN_TOKEN
     or reject lines that contain garbage words.
     """
-    return [normalize_ocr_san(part) for part in move_text.split() if part.strip()]
+    return [normalize_ocr_san(part) for part in move_text.split() if re.search(r"[A-Za-z0-9]", part)]
 
 
 def parse_move_line(line: str) -> OcrMoveCandidate | None:
@@ -102,7 +102,9 @@ def parse_move_line(line: str) -> OcrMoveCandidate | None:
     if black_only:
         move_number = int(black_only.group(1))
         tokens = _split_move_tokens(black_only.group(2))
-        black = tokens[0] if tokens else None
+        if not tokens:
+            return None
+        black = tokens[0]
         return OcrMoveCandidate(
             move_number=move_number,
             white=white,
@@ -114,7 +116,9 @@ def parse_move_line(line: str) -> OcrMoveCandidate | None:
     if white_line:
         move_number = int(white_line.group(1))
         tokens = _split_move_tokens(white_line.group(2))
-        white = tokens[0] if len(tokens) > 0 else None
+        if not tokens:
+            return None  # an empty row: only the printed line, read as dashes
+        white = tokens[0]
         black = tokens[1] if len(tokens) > 1 else None
         return OcrMoveCandidate(
             move_number=move_number,

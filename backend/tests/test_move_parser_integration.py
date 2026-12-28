@@ -4,6 +4,8 @@ import io
 
 import pytest
 
+from app.config import settings
+
 
 @pytest.mark.asyncio
 async def test_process_parses_lines_into_game(client, sample_png, monkeypatch):
@@ -29,7 +31,7 @@ async def test_process_parses_lines_into_game(client, sample_png, monkeypatch):
     from app.ocr.tesseract import TesseractOcrProvider
 
     monkeypatch.setattr(TesseractOcrProvider, "extract", fake_extract)
-    monkeypatch.setenv("OCR_PROVIDER", "tesseract")
+    monkeypatch.setattr(settings, "ocr_provider", "tesseract")
 
     upload_response = await client.post(
         "/api/v1/uploads",

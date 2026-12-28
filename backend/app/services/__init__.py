@@ -19,6 +19,7 @@ from app.models import (
     UploadStatus,
 )
 from app.ocr import get_ocr_provider
+from app.parsing import parse_move_lines
 from app.pgn.validator import build_pgn, validate_move_sequence
 from app.schemas import (
     FieldWithConfidence,
@@ -84,6 +85,8 @@ class UploadService:
             provider = get_ocr_provider()
             image_bytes = Path(upload.storage_path).read_bytes()
             ocr_result = await provider.extract(image_bytes, mime_type=upload.mime_type)
+            if not ocr_result.moves:
+                ocr_result.moves = parse_move_lines(ocr_result.lines)  # Tesseract returns only text
 
             upload.ocr_provider = ocr_result.provider
             upload.ocr_raw_json = _ocr_result_to_dict(ocr_result)

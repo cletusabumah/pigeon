@@ -13,10 +13,10 @@ gets wrong.
 """
 import base64
 import json
-import os
 
 import httpx
 
+from app.config import settings
 from app.ocr.base import OcrMoveCandidate, OcrProvider, OcrResult
 
 EXTRACTION_PROMPT = """You are reading a photograph of a handwritten chess scoresheet.
@@ -46,14 +46,18 @@ If a move is illegible, give your single best guess and use a low confidence val
 skip a move or leave a placeholder."""
 
 
+# A 40-move game is about 2,000 tokens of JSON, and the model's thinking counts too.
+MAX_TOKENS = 16000
+
+
 class ClaudeVisionOcrProvider(OcrProvider):
     """Reads scoresheets using Claude's vision model instead of traditional OCR."""
 
     name = "claude_vision"
 
-    def __init__(self, api_key: str | None = None, model: str = "claude-sonnet-4-6"):
-        self.api_key = api_key or os.environ.get("ANTHROPIC_API_KEY")
-        self.model = model
+    def __init__(self, api_key: str | None = None, model: str | None = None):
+        self.api_key = api_key or settings.anthropic_api_key
+        self.model = model or settings.claude_model
 
     async def extract(self, image_bytes: bytes, *, mime_type: str) -> OcrResult:
         if not self.api_key:
@@ -64,7 +68,7 @@ class ClaudeVisionOcrProvider(OcrProvider):
         b64 = base64.b64encode(image_bytes).decode("ascii")
         body = {
             "model": self.model,
-            "max_tokens": 1500,
+            "max_tokens": MAX_TOKENS,
             "messages": [
                 {
                     "role": "user",
@@ -80,16 +84,19 @@ class ClaudeVisionOcrProvider(OcrProvider):
         }
         headers = {
             "x-api-key": self.api_key,
-            "anthropic-version": "2023-06-01",
+            "anthropic-version": "2026-10-21",
             "content-type": "application/json",
         }
 
-        async with httpx.AsyncClient(timeout=60.0) as client:
+        async with httpx.AsyncClient(timeout=300.0) as client:
             resp = await client.post(
                 "https://api.anthropic.com/v1/messages", headers=headers, json=body
             )
             resp.raise_for_status()
             data = resp.json()
+
+        if data.get("stop_reason") != "end_turn":
+            raise RuntimeError(f"Claude did not finish reading the sheet ({data.get('stop_reason')}).")
 
         text = next((c["text"] for c in data.get("content", []) if c.get("type") == "text"), "{}")
         text = text.strip()
