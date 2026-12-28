@@ -82,6 +82,14 @@ test('says where in the photo each move is', async () => {
   assert.ok(Math.abs(x - (60 + 1080 * 0.395)) < 4 && Math.abs(y - (90 + (1320 / 31) * 2.6)) < 4, `${x}, ${y}`)
 })
 
+test('follows the columns of a folded sheet', async () => {
+  const long = [...GAME, ...GAME, ...GAME]
+  for (const fold of [0.15, 0.25, -0.2]) {
+    const { picture, read } = sheetWith(long, { fold, tilt: 0 })
+    assert.deepEqual((await readPicture(picture, read)).map((c) => c.raw), long, `fold ${fold}`)
+  }
+})
+
 test('leaves out the result written after the last move', async () => {
   const { picture, read } = sheetWith([...GAME, '1', 'O-1'], {})
   assert.deepEqual((await readPicture(picture, read)).map((c) => c.raw), GAME)

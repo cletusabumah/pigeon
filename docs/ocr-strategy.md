@@ -36,7 +36,7 @@ Then our reader on 25 real sheets of 20 games, none of which it was trained on (
 
 **And more to check on a messy sheet.** We could only test on games that the typed text of the collection gives without gaps, about half of them. On 36 of the others, which the reader had not seen either, it marked 16 moves per sheet to look at instead of 4, and on 3 it lost the thread.
 
-**All of these sheets have the same printed form.** We also tried drawn sheets of nine other designs (three columns, one long column, columns for clock times, shaded rows), and those worked, but we still have to measure real sheets from our own tournaments: see [`reader-training/`](../reader-training/README.md). The reader in the app was trained on the test sheets as well, after the test, so these 25 can't tell us anything new about it.
+**All of these sheets have the same printed form.** We also tried drawn sheets of nine other designs (three columns, one long column, columns for clock times, shaded rows), and those worked, and so did two photos of our own on two other forms, once the app could follow the folds in the paper. We still have to measure sheets from our own tournaments: see [`reader-training/`](../reader-training/README.md). The reader in the app was trained on the test sheets as well, after the test, so these 25 can't tell us anything new about it.
 
 [`what_we_learned.md`](what_we_learned.md#december-2026--our-own-scoresheet-reader) explains the idea behind it and how we trained it.
 

@@ -89,6 +89,9 @@ function completeRows({ rows, blocks }, { top, first, perBlock, lost }, picture)
   return { rows: all, top: start + added, first: first - above, perBlock: count }
 }
 
+/** Nothing that looks like a game. The photo may lie on its side or upside down (see readAnyWayUp). */
+const unreadable = (message) => Object.assign(new Error(message), { code: 'unreadable' })
+
 const NOTATION = /^([KQRBN][a-h]?[1-8]?x?[a-h][1-8]|[a-h](x?[a-h])?[1-8]|O-?O(-?O)?)$/
 const FIRST_MOVE = /^([a-h][34]|N[acfh]3)$/
 
@@ -158,7 +161,7 @@ function cutAtTheEnd(cells) {
 export async function readTable(picture, read, onProgress = () => {}) {
   const table = findTable(picture)
   if (!table) {
-    throw new Error('Pigeon could not find the table of moves in this photo. If it lies on its side, turn it with ↻ first. Otherwise lay the sheet flat and photograph it from straight above, with the whole table in view.')
+    throw unreadable('Pigeon could not find the table of moves in this photo. Lay the sheet flat and photograph it from straight above, with the whole table in view.')
   }
   const { blocks } = table
   let { rows } = table
@@ -217,10 +220,12 @@ export async function readPicture(picture, read, onProgress) {
     throw new Error(`The first move in this photo is number ${(start >> 1) + 1}. Pigeon can only check games from move 1 so far, so the top of the table has to be in view.`)
   }
   const written = cutAtTheEnd(cells)
-  // On the messiest of 206 real sheets, 6 of 10 boxes look like moves. Upside down, it is less than half.
+  // On the messiest of 206 real sheets, 6 of 10 boxes look like moves. Upside down, it is hardly
+  // ever half, and then the game does not begin with a possible first move.
   const filled = written.filter((cell) => !cell.empty)
-  if (filled.length < 4 || filled.filter(({ ink }) => isMove(ink)).length < filled.length / 2) {
-    throw new Error('Pigeon could not read the moves in this photo. If it is upside down, turn it with ↻. Otherwise try a sharper, closer photo in good light.')
+  const share = filled.filter(({ ink }) => isMove(ink)).length / filled.length
+  if (filled.length < 4 || share < 0.5 || (share < 0.7 && !FIRST_MOVE.test(written[0].raw))) {
+    throw unreadable('Pigeon could not read the moves in this photo. Try a sharper, closer photo in good light, with the sheet as flat as possible.')
   }
   return written.map(({ raw, ink, empty, box: place }) => (empty ? { raw: '', box: place } : { raw, ink, box: place }))
 }

@@ -4,7 +4,7 @@ import { api } from '../api/client'
 import { ON_PAGES, PROVIDER } from '../config'
 import { reconstruct } from '../scan/inBackground'
 import { prepareImage } from '../scan/prepareImage'
-import { isWaiting, readInTurn } from '../scan/queue'
+import { isWaiting, readAnyWayUp, readInTurn } from '../scan/queue'
 import { readHere } from '../scan/readHere'
 import { BLANK_SHEET, reviewToLocalGame } from '../utils/chessMoves'
 import { saveGame } from '../utils/saveGame'
@@ -254,11 +254,13 @@ export function PigeonProvider({ children }) {
     const read = async ({ id, file, turns, gameId }) => {
       patchPending(id, { status: 'processing', errorMsg: null, errorCode: null, rows: 0 })
       try {
-        const { photo } = await prepareImage(file, turns)
-        const game = await scan(photo, (rows) => patchPending(id, { rows }))
+        const { game, turns: upright } = await readAnyWayUp(turns, async (tried) => {
+          const { photo } = await prepareImage(file, tried)
+          return scan(photo, (rows) => patchPending(id, { rows }))
+        })
         // Read before, and then turned: this result takes the place of the earlier one.
         if (gameId) discardGame(gameId)
-        patchPending(id, { status: game.moves.some(isOpen) ? 'flagged' : 'ok', gameId: game.id })
+        patchPending(id, { status: game.moves.some(isOpen) ? 'flagged' : 'ok', turns: upright, gameId: game.id })
         return true
       } catch (err) {
         patchPending(id, { status: 'failed', errorMsg: err.message, errorCode: err.code })
